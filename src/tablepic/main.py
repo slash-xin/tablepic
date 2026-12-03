@@ -67,31 +67,42 @@ def generate_table_rec_coord(row_num:int, col_num:int, start_pos:list, margin:in
         by merging 1 row downward and 0 columns to the right (i.e., not merging columns);
         The cell at coordinate [0,1] needs to be merged, by merging 0 rows downward and 1 column to the right.
     """
-    anchors, _ = resolve_merges(row_num, col_num, cell_merge_dict, allow_sequential_index=False)
-    return __legacy_rec_coords(anchors, start_pos, margin, cell_width, cell_height, col_width_dict, row_height_dict)
+    rec_pos_list, table_pos, _ = __table_layout(
+        row_num, col_num, start_pos, margin, cell_width, cell_height,
+        col_width_dict, row_height_dict, cell_merge_dict,
+    )
+    return rec_pos_list, table_pos
 
 
-def __legacy_rec_coords(anchors, start_pos, margin, cell_width, cell_height, col_width_dict, row_height_dict):
-    def get_combined_size(index:int, combine_cnt:int, size:int, size_dict:dict, margin:int):
-        combine_size = sum(size_dict.get(idx, size) for idx in range(index, index + combine_cnt + 1)) + margin * combine_cnt
-        return combine_size if combine_cnt > 0 else size_dict.get(index, size)
+def __table_layout(row_num, col_num, start_pos, margin=3, cell_width=150, cell_height=50,
+                   col_width_dict={}, row_height_dict={}, cell_merge_dict={}, anchors=None, covered=None):
+    """按物理行列计算可见格矩形，同时返回与矩形一一对应的锚点。"""
+    if anchors is None:
+        anchors, covered = resolve_merges(row_num, col_num, cell_merge_dict, allow_sequential_index=False)
 
-    def get_start_size(index:int, size:int, margin:int, size_dict:dict):
-        total_size = sum(size_dict.get(i, size) + margin for i in range(index))
-        return total_size if index else 0
+    def combined_size(index, span, default, sizes):
+        if span == 0:
+            return sizes.get(index, default)
+        return sum(sizes.get(i, default) for i in range(index, index + span + 1)) + margin * span
 
+    def axis_start(index, start, default, sizes):
+        # 保留旧坐标公式的求和顺序，小数宽高的舍入也会影响矩形边缘的像素。
+        return start + sum(sizes.get(i, default) + margin for i in range(index))
+
+    visible_coords = [(i, j) for i in range(row_num) for j in range(col_num) if (i, j) not in covered]
     rec_pos_list = []
     max_x, max_y = 0, 0
-    for (i, j), (row_combine, col_combine) in anchors.items():
-        x0 = start_pos[0] + get_start_size(j, cell_width, margin, col_width_dict)
-        y0 = start_pos[1] + get_start_size(i, cell_height, margin, row_height_dict)
-        x1 = x0 + get_combined_size(j, col_combine, cell_width, col_width_dict, margin)
-        y1 = y0 + get_combined_size(i, row_combine, cell_height, row_height_dict, margin)
+    for i, j in visible_coords:
+        down, right = anchors[i, j]
+        x0 = axis_start(j, start_pos[0], cell_width, col_width_dict)
+        y0 = axis_start(i, start_pos[1], cell_height, row_height_dict)
+        x1 = x0 + combined_size(j, right, cell_width, col_width_dict)
+        y1 = y0 + combined_size(i, down, cell_height, row_height_dict)
         max_x = max(max_x, x1)
         max_y = max(max_y, y1)
         rec_pos_list.append([x0, y0, x1, y1])
     table_pos = [start_pos[0]-margin, start_pos[1]-margin, max_x+margin, max_y+margin]
-    return rec_pos_list, table_pos
+    return rec_pos_list, table_pos, visible_coords
 
 def __process_title_footnote(title_or_footnote:list, default_align:str, default_font_size:int, default_height:int, default_color:str) -> list:
     result_list = []
@@ -127,29 +138,53 @@ def __get_data_info(data_dict:dict, key:str, i, j, v_default, v_type):
     return result
 
 
-def __calculate_data_cell_width_height(row_num:int, data_dict:dict, font_path:str):
-    col_width_dict = {}
-    row_height_dict = {}
-    header_row = row_num - len(data_dict['content'])
-    for i, data_line in enumerate(data_dict['content']):
-        for j, data_content in enumerate(data_line):
-            data_font = load_font_cached(font_path, __get_data_info(data_dict, 'font_size', i, j, 20, int))
-            c_w, c_h = 0, 0
-            for item in data_content.split('\n'):
-                w, h = data_font.getbbox(item)[2:]
-                c_w = max(c_w, w) + 20
-            c_h = h * len(data_content.split('\n')) + 20
-            row_height_dict[i + header_row] = max(row_height_dict.get(i + header_row, 0), c_h)
-            col_width_dict[j] = max(col_width_dict.get(j, 0), c_w)
-    return col_width_dict, row_height_dict
+def __calculate_data_cell_width_height(data_texts, data_dict, font_path, anchors, header_row):
+    """沿用旧接口的文字尺寸公式，记录每段文字所占的物理行列及所需尺寸。"""
+    widths, heights = [], []
+    for (i, j), content in data_texts.items():
+        font_size = __get_data_info(data_dict, 'font_size', i - header_row, j, 20, int)
+        font = load_font_cached(font_path, font_size)
+        lines = content.split('\n')
+        width = 0
+        for line in lines:
+            w, h = font.getbbox(line)[2:]
+            width = max(width, w) + 20
+        height = h * len(lines) + 20
+        down, right = anchors[i, j]
+        widths.append((j, right, width))
+        heights.append((i, down, height))
+    return widths, heights
 
 
-def __legacy_sizes(measured, default, overrides, label, issues):
+def __legacy_sizes(requirements, default, overrides, label, issues, margin):
+    measured = {}
+    merged = []
+    for start, span, required in requirements:
+        if span:
+            merged.append((range(start, start + span + 1), required))
+        else:
+            measured[start] = max(measured.get(start, 0), required)
     sizes = {idx: max(default, size) for idx, size in measured.items()}
+
+    def available(indices):
+        return sum(sizes.get(idx, default) for idx in indices) + margin * (len(indices) - 1)
+
+    # 先确定普通行列尺寸，再将合并格缺少的部分均摊到它跨过的每一行或列。
+    for indices, required in merged:
+        shortfall = required - available(indices)
+        if shortfall > 0:
+            increase = math.ceil(shortfall / len(indices))
+            for idx in indices:
+                sizes[idx] = sizes.get(idx, default) + increase
+
     for idx, size in overrides.items():
         if idx in measured and size < measured[idx]:
             issues.add('尺寸不足', f'{label}[{idx}] = {size} 小于内容所需的 {measured[idx]}，采用用户设置')
         sizes[idx] = size
+    if overrides:
+        for indices, required in merged:
+            if available(indices) < required:
+                issues.add('尺寸不足', f'{label}[{indices.start} 至 {indices.stop - 1}] 合计含间距小于内容所需的 {required}，采用用户设置')
     return sizes
 
 
@@ -182,8 +217,8 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         other headers have a default alignment of centered.
     :param data_dict: dict, Set the information for the data content of the table.
         Example 1: {'content': [['A001', '123', '456'], ['A002', '234', '345']]}
-        The data part is specified by a two-dimensional list. The first demension is the row, and the second dimension is the column. It should be noted that each element
-        of the content must be a string type, even if it is a number.
+        数据按物理行给出，每行可只列可见格，也可按物理列填写，并用 None 等值占住被覆盖的位置。
+        可见格的内容须为字符串。整行被覆盖时应保留空行或整宽占位行。
 
         Like the header_dict, you can also specify the font size, background color, text color and the alignment for each row, column, even the cell.
         Example 2: {'content': [['A001', '123', '456'], ['A002', '234', '345']], 'bk_color': '#FFFFFF', 'fore_color': '#000000', 'align': 'right'}
@@ -222,8 +257,15 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
                                          cell_merge_dict, collector=issues, normalized=normalized)
     title_list, footnote_list = normalized['title_list'], normalized['footnote_list']
     header_dict, data_dict = normalized['header_dict'], normalized['data_dict']
+    header_row = layout['header_row']
+    data_texts = {}
+    for i, coords in layout['data_cells'].items():
+        row = data_dict['content'][i - header_row]
+        full_width = len(row) == col_num
+        for index, coord in enumerate(coords):
+            data_texts[coord] = row[coord[1] if full_width else index]
     check_font_coverage({font_path: [item['content'] for item in title_list] + [item['content'] for item in footnote_list]
-                                        + list(header_dict['content']) + [cell for row in data_dict['content'] for cell in row]})
+                                        + list(header_dict['content']) + list(data_texts.values())})
     # Define default values
     __default_title_font_size = 40
     __default_footnote_font_size = 30
@@ -238,9 +280,12 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     __default_footnote_align = 'right'
 
     # Calculate the width for each column and the height for each row
-    measured_widths, measured_heights = __calculate_data_cell_width_height(row_num, data_dict, font_path)
-    calc_col_width_dict = __legacy_sizes(measured_widths, cell_width, col_width_dict, '列宽', issues)
-    calc_row_height_dict = __legacy_sizes(measured_heights, cell_height, row_height_dict, '行高', issues)
+    margin = 3
+    measured_widths, measured_heights = __calculate_data_cell_width_height(
+        data_texts, data_dict, font_path, layout['anchors'], header_row,
+    )
+    calc_col_width_dict = __legacy_sizes(measured_widths, cell_width, col_width_dict, '列宽', issues, margin)
+    calc_row_height_dict = __legacy_sizes(measured_heights, cell_height, row_height_dict, '行高', issues, margin)
     if issues:
         warnings.warn(issues.message(), TablePicWarning, stacklevel=2)
 
@@ -252,24 +297,20 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     total_title_height = sum([title['height'] for title in title_list])
     total_footnote_height = sum([footnote['height'] for footnote in footnote_list])
     max_title_footnote_width = __get_max_width_title_footnote(title_list, footnote_list, font_path)
-    cell_pos_list, table_pos = __legacy_rec_coords(layout['anchors'], [table_margin, total_title_height], 3,
-                                                  cell_width, cell_height, calc_col_width_dict, calc_row_height_dict)
+    cell_pos_list, table_pos, visible_coords = __table_layout(
+        row_num, col_num, [table_margin, total_title_height], margin, cell_width, cell_height,
+        calc_col_width_dict, calc_row_height_dict, cell_merge_dict, layout['anchors'], layout['covered'],
+    )
 
     # if the title is longer the table, need to adjust the table pos.
     if table_pos[2] < max_title_footnote_width:
-        # print(table_pos, max_title_footnote_width)
         diff = (max_title_footnote_width - table_pos[2]) // 2 + 5
-        # print(diff)
-        new_cell_pos_list = []
-        # update the cell rectangle coordinates(only for x axis).
-        for rec_pos in cell_pos_list:
-            new_cell_pos_list.append([x+diff if idx % 2 == 0 else x for idx, x in enumerate(rec_pos)])
-        # update the total table pos
-        new_table_pos = [x+diff if idx % 2 == 0 else x for idx, x in enumerate(table_pos)]
-        # print(new_table_pos)
-        cell_pos_list = new_cell_pos_list
-        table_pos = new_table_pos
-
+        for rect in cell_pos_list:
+            rect[0] += diff
+            rect[2] += diff
+        table_pos[0] += diff
+        table_pos[2] += diff
+    rect_of = dict(zip(visible_coords, cell_pos_list))
 
     pic_width = max(table_pos[2], max_title_footnote_width) + table_margin
     pic_height = table_pos[3] + table_margin + total_footnote_height
@@ -288,8 +329,8 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         draw.text(title_coord, title['content'], font=title_font, fill=title['color'])
 
     # Draw Header
-    for idx, header_content in enumerate(header_dict['content']):
-        header_rec_pos = cell_pos_list[idx]
+    for idx, (coord, header_content) in enumerate(zip(layout['header_cells'], header_dict['content'])):
+        header_rec_pos = rect_of[coord]
         header_font = load_font_cached(font_path, header_dict.get('font_size', __default_header_font_size)) \
             if type(header_dict.get('font_size', __default_header_font_size)) == int \
             else load_font_cached(font_path, header_dict['font_size'].get(idx, __default_header_font_size))
@@ -305,14 +346,14 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         draw.text(header_coord, header_content, font=header_font, fill=header_fore_color)
 
     # Draw Data
-    for i, data_line in enumerate(data_dict['content']):
-        for j, data_content in enumerate(data_line):
-            data_rec_coord = cell_pos_list[idx + 1 + (i * col_num) + j]
-            data_rec_bk_color = __get_data_info(data_dict, 'bk_color', i, j, color_white, str)
-            draw.rectangle(data_rec_coord, fill=data_rec_bk_color)
-            data_font = load_font_cached(font_path, __get_data_info(data_dict, 'font_size', i, j, __default_data_font_size, int))
-            data_coord = get_content_pos(data_rec_coord, data_content, data_font, __get_data_info(data_dict, 'align', i, j, 'center', str))
-            draw.text(data_coord, data_content, font=data_font, fill=__get_data_info(data_dict, 'fore_color', i, j, color_black, str))
+    for (i, j), data_content in data_texts.items():
+        data_row = i - header_row
+        data_rec_coord = rect_of[i, j]
+        data_rec_bk_color = __get_data_info(data_dict, 'bk_color', data_row, j, color_white, str)
+        draw.rectangle(data_rec_coord, fill=data_rec_bk_color)
+        data_font = load_font_cached(font_path, __get_data_info(data_dict, 'font_size', data_row, j, __default_data_font_size, int))
+        data_coord = get_content_pos(data_rec_coord, data_content, data_font, __get_data_info(data_dict, 'align', data_row, j, 'center', str))
+        draw.text(data_coord, data_content, font=data_font, fill=__get_data_info(data_dict, 'fore_color', data_row, j, color_black, str))
 
     # Draw footnote
     tp_dict = {-1: table_pos[3] + table_margin}

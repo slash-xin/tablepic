@@ -740,13 +740,13 @@ Suppose I want to generate a table that has 2 rows for header, 8 columns, 8 data
 3 header text. Which means some cells will be merged. Assuming I want the first 2 cells to be merged, then merge 4 and 2 cells respectively among the remaining 6 cells.
 So, there are 3+8=11 header texts, those texts will be assigned to the header_dict's key `content` as a list.
 
-Then specify the merged dict, which tells how to merge the cells. In this example, the cell located at `(0,0), (0,2), (0,6)` needs merging. The cell `(0,0)` merge 1 column rightwards, the cell `(0,2)` merge 3 column rightwards, and the cell `(0,6)` merge 1 column rightwards. So the merged dict will be: `cell_merged_dict={'0-0':[0,1], '0-2':[0,3], '0-6':[0,1]}`.
+Then specify the merged dict, which tells how to merge the cells. In this example, the cell located at `(0,0), (0,2), (0,6)` needs merging. The cell `(0,0)` merge 1 column rightwards, the cell `(0,2)` merge 3 column rightwards, and the cell `(0,6)` merge 1 column rightwards. So the merged dict will be: `cell_merge_dict={'0-0':[0,1], '0-2':[0,3], '0-6':[0,1]}`.
 
 这个包还可以生成具有两行或更多行表头的表格，并且还可以合并某些单元格。让我们看看如何完成这个任务。
 
 假设我想生成一个具有2行表头、8列和8行数据的表格。因此，该表格将是10行*8列的。第一行表头只有3个单元格；也就是说，有些单元格需要合并。假设我想要合并前两个单元格，然后在剩下的6个单元格中分别合并4个和2个单元格。因此，总共有3+8=11个表头内容，这些表头内容需要赋值给参数 `header_dict` 的 `content` 键。
 
-接下来需要设定合并字典，该字典将会告诉程序如何合并单元格。在这个例子中，位于(0,0), (0,2), (0,6)坐标的单元格需要合并。单元格(0,0)向右合并1列，单元格(0,2)向右合并3列，单元格(0,6)向右合并1列。因此，合并字典将是：`cell_merged_dict={'0-0':[0,1], '0-2':[0,3], '0-6':[0,1]}`。
+接下来需要设定合并字典，该字典将会告诉程序如何合并单元格。在这个例子中，位于(0,0), (0,2), (0,6)坐标的单元格需要合并。单元格(0,0)向右合并1列，单元格(0,2)向右合并3列，单元格(0,6)向右合并1列。因此，合并字典将是：`cell_merge_dict={'0-0':[0,1], '0-2':[0,3], '0-6':[0,1]}`。
 
 > 说明: 参数中的 `'0-0':[0, 1]` 表示位于 `(0,0)` 坐标的单元格向下合并0行，向右合并1列。
 
@@ -769,7 +769,7 @@ tp.generate_table_pic(10, 8, title_list=title_list, header_dict=header_dict,
 
 ![merged_table1](./pic/merged_table1.jpg)
 
-接下来我们尝试同时合并行和列。在下面的示例中，位于 `(0,0)` 坐标的单元格将向下合并一行，并向右合并两列。这意味着位于坐标 `(0,1), (0,2) (1,0), (1,1), (1,2)` 的5个单元格将不存在了。位于坐标 `(0,3)` 的单元格向右合并1列；位于坐标 `(0,6)` 的单元格向下合并一行；因此，总共会有8个表头内容。
+接下来我们尝试同时合并行和列。在下面的示例中，位于 `(0,0)` 坐标的单元格将向下合并一行，并向右合并两列，覆盖 `(0,1), (0,2), (1,0), (1,1), (1,2)`。位于 `(0,3)` 的单元格向右合并两列，位于 `(0,6)` 的单元格向下合并一行。这两行共有 8 个可见表头。
 
 ```python
 import tablepic as tp
@@ -787,12 +787,33 @@ tp.generate_table_pic(10, 8, title_list=title_list, header_dict=header_dict,
                       cell_merge_dict=cell_merge_dict)
 ```
 
-参数 `header_dict` 中的 `content` 键的值的顺序非常重要。表头将从左到右输出到单元格中，并且会跳过已合并的单元格。
+按从上到下、每行从左到右的顺序，将可见表头的文字放入 `header_dict['content']`。想留空的表头填 `''`。表头样式字典的整数键按相同顺序从 0 编号，例如 `'bk_color': {1: '#CCD6EB'}` 设置第二个可见表头的底色。
 
 ![merged_table2](./pic/merged_table2.jpg)
 
 
-> 补充：数据单元格合并的方式与表头相同。
+**数据区合并**
+
+`generate_table_pic` 的 `cell_merge_dict` 使用整张表从 0 开始的物理行号和列号。合并区域的内容和样式取自左上角的单元格（锚点）。如果合并从表头延伸到数据区，文字填在 `header_dict['content']` 中。
+
+例如，一张表有一行表头、三列，`'1-0': [0, 1]` 将第一行数据的前两列合并。每行可独立选择以下两种写法，得到相同的图片。
+
+- **紧凑行**只列出该行的可见单元格，例如 `['华东小计', '30']`。
+- **整宽行**按物理列填写，共 `col_num` 项。被覆盖的位置用 `None` 等值占位，例如 `['华东小计', None, '30']`。
+
+```python
+import tablepic as tp
+
+header_dict = {'content': ['区域', '门店', '销量']}
+data_dict = {
+    'content': [['华东小计', '30']],  # 也可写作 [['华东小计', None, '30']]
+    'bk_color': {'0-2': '#FFF2CC'},
+}
+img = tp.generate_table_pic(2, 3, [], header_dict, data_dict,
+                            cell_merge_dict={'1-0': [0, 1]})
+```
+
+数据样式键 `r{i}`、`c{j}`、`i-j` 中，`i` 从数据区第一行开始计为 0，`j` 从整张表最左列开始计为 0。上例的 `'0-2'` 给“30”设置底色，因为它在第一行数据的第三个物理列。纵向合并覆盖整行数据时，仍要为该行保留 `[]` 或 `col_num` 个占位值，因为表头行数由 `row_num - len(data_dict['content'])` 决定。
 
 ### 修改宽度和高度
 

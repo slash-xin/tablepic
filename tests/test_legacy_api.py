@@ -1,6 +1,15 @@
-'''旧 API 的测试辅助。'''
+'''旧 API 的数据合并、样式与坐标测试。'''
 from contextlib import contextmanager
+import math
+import random
 import warnings
+
+import pytest
+from PIL import ImageColor
+
+from tablepic import main
+from tablepic.validation import TablePicWarning
+from test_render import record_draw, sample_pixels
 
 
 @contextmanager
@@ -9,3 +18,189 @@ def no_warnings():
     with warnings.catch_warnings():
         warnings.simplefilter('error', UserWarning)
         yield
+
+
+def __check_grid(monkeypatch, rows, cols, header_rows, merges, full_rows=(), title=''):
+    '''从物理网格构造输入，并独立核对每个可见锚点的矩形、文字和实际底色。'''
+    rectangles, texts = record_draw(monkeypatch)
+    covered = {
+        (r, c) for (i, j), (down, right) in merges.items()
+        for r in range(i, i + down + 1) for c in range(j, j + right + 1)
+        if (r, c) != (i, j)
+    }
+    labels = {(i, j): f'R{i}C{j}' for i in range(rows) for j in range(cols) if (i, j) not in covered}
+    header_coords = [(i, j) for i, j in labels if i < header_rows]
+    header_colors = ['#ade8f4', '#ffe66d', '#e4c1f9', '#ffadad', '#b5e48c']
+    data_colors = ['#0081a7', '#ffb703', '#9d4edd', '#e76f51', '#2a9d8f']
+    header = {
+        'content': [labels[coord] for coord in header_coords], 'font_size': 14,
+        'bk_color': {index: header_colors[j] for index, (i, j) in enumerate(header_coords)},
+    }
+    data_rows = []
+    for i in range(header_rows, rows):
+        if i in full_rows:
+            data_rows.append([labels.get((i, j), '서울' if j % 2 else None) for j in range(cols)])
+        else:
+            data_rows.append([labels[i, j] for j in range(cols) if (i, j) in labels])
+    data = {
+        'content': data_rows, 'font_size': 14, 'align': {'r1': 'left', '1-2': 'right'},
+        'bk_color': {f'c{j}': data_colors[j] for j in range(cols)},
+    }
+    titles = [{'content': title, 'height': 52}] if title else []
+    width, height, gap, margin = 72, 54, 3, 20
+    with no_warnings():
+        image = main.generate_table_pic(
+            rows, cols, titles, header, data, cell_width=width, cell_height=height, table_margin=margin,
+            cell_merge_dict={f'{i}-{j}': span for (i, j), span in merges.items()},
+        )
+
+    table, cells = rectangles[0][0], dict(rectangles[1:])
+    left, top = table[0] + gap, 52 if title else 0
+    if title:
+        assert left > margin
+    else:
+        assert left == margin
+    assert len(rectangles) == len(labels) + 1
+    positions = {label: xy for xy, label in texts}
+    expected_labels = set(labels.values()) | ({title} if title else set())
+    assert len(texts) == len(expected_labels) and set(positions) == expected_labels
+
+    for (i, j), label in labels.items():
+        down, right = merges.get((i, j), (0, 0))
+        x0, y0 = left + j * (width + gap), top + i * (height + gap)
+        x1, y1 = x0 + width + right * (width + gap), y0 + height + down * (height + gap)
+        color = header_colors[j] if i < header_rows else data_colors[j]
+        assert cells[x0, y0, x1, y1] == color
+        assert sample_pixels(image, [(x0 + 1, y0 + 1), (x1 - 1, y1 - 1)]) == [ImageColor.getrgb(color)] * 2
+        x, y = positions[label]
+        assert x0 <= x <= x1 and y0 <= y <= y1
+        if i == header_rows + 1:
+            if j == 2:
+                assert x1 - x - main.get_font(font_size=14).getbbox(label)[2] == 5
+            else:
+                assert x - x0 == 5
+
+
+@pytest.mark.parametrize(('header_rows', 'merges', 'full_rows', 'title'), [
+    (1, {(1, 0): (0, 2)}, (), ''),
+    (1, {(1, 0): (0, 2)}, (1,), ''),
+    (1, {(1, 1): (1, 0)}, (), ''),
+    (1, {(1, 0): (1, 3)}, (), ''),
+    (1, {(1, 0): (1, 3)}, (2,), ''),
+    (2, {(0, 0): (1, 0), (1, 1): (1, 1)}, (2,), ''),
+    (1, {(1, 0): (0, 2)}, (), 'Wide title ' * 12),
+    (0, {(0, 0): (0, 1)}, (), ''),
+    (4, {(0, 1): (2, 1)}, (), ''),
+], ids=['compact', 'full-with-placeholders', 'vertical', 'empty-covered-row', 'full-covered-row',
+        'header-crosses-into-data', 'shifted-table', 'no-header', 'no-data'])
+def test_merged_grid_positions_and_colors(monkeypatch, header_rows, merges, full_rows, title):
+    __check_grid(monkeypatch, 4, 4, header_rows, merges, full_rows, title)
+
+
+def test_random_disjoint_merges(monkeypatch):
+    rng = random.Random(406)
+    for _ in range(20):
+        rows, cols = rng.randint(2, 5), rng.randint(2, 5)
+        occupied, merges = set(), {}
+        for _ in range(rows * cols):
+            i, j = rng.randrange(rows), rng.randrange(cols)
+            down, right = rng.randrange(rows - i), rng.randrange(cols - j)
+            area = {(r, c) for r in range(i, i + down + 1) for c in range(j, j + right + 1)}
+            if len(area) > 1 and area.isdisjoint(occupied):
+                merges[i, j] = (down, right)
+                occupied.update(area)
+        header_rows = rng.randrange(rows + 1)
+        full_rows = {i for i in range(header_rows, rows) if rng.randrange(2)}
+        __check_grid(monkeypatch, rows, cols, header_rows, merges, full_rows)
+
+
+def test_header_count_uses_visible_anchors():
+    def render(headers):
+        return main.generate_table_pic(3, 3, [], {'content': headers}, {'content': [['D', 'E', 'F']]},
+                                       cell_merge_dict={'0-0': [1, 1]})
+
+    with pytest.raises(ValueError, match=r'1\s*[-,，]\s*2'):
+        render(['A', 'B'])
+    with no_warnings():
+        expected = render(['A', 'B', ''])
+    with pytest.warns(TablePicWarning, match='header_dict') as caught:
+        actual = render(['A', 'B', '', '서울'])
+    assert len(caught) == 1
+    assert actual.size == expected.size and actual.tobytes() == expected.tobytes()
+
+
+def test_public_coordinates_return_visible_rectangles_and_table_bounds():
+    rectangles, table = main.generate_table_rec_coord(
+        2, 3, [11, 17], 4, 30, 20, {1: 40}, {1: 28}, {'0-1': [1, 1]},
+    )
+    assert rectangles == [[11, 17, 41, 37], [45, 17, 119, 69], [11, 41, 41, 69]]
+    assert table == [7, 13, 123, 73]
+
+
+def test_merged_edge_preserves_fractional_widths():
+    # 先合计列宽再加内间距，旧坐标公式的右边缘恰好是整数像素。
+    rectangles, _ = main.generate_table_rec_coord(
+        1, 4, [20, 0], col_width_dict=dict(enumerate([13.1, 14.2, 16.4, 15.3])),
+        cell_merge_dict={'0-0': [0, 3]},
+    )
+    assert rectangles == [[20, 0, 88, 50]]
+
+
+def test_compact_row_measures_physical_column_and_font(monkeypatch):
+    rectangles, _ = record_draw(monkeypatch)
+    long_text = 'W' * 10
+    with no_warnings():
+        main.generate_table_pic(2, 3, [], {'content': ['A', 'B', 'C']},
+                                {'content': [['x', long_text]], 'font_size': {'c2': 60}},
+                                cell_merge_dict={'1-0': [0, 1]}, cell_width=80, cell_height=48)
+    _, _, width, height = main.get_font(font_size=60).getbbox(long_text)
+    header_widths = [xy[2] - xy[0] for xy, _ in rectangles[1:4]]
+    assert header_widths == [80, 80, width + 20]
+    data_rect = rectangles[-1][0]
+    assert data_rect[3] - data_rect[1] == height + 20
+
+
+def test_merged_size_distributes_shortfall_after_internal_gap(monkeypatch):
+    rectangles, _ = record_draw(monkeypatch)
+    data = {'content': [['WWW', 'I'], ['I'], ['I', 'M', 'I']], 'font_size': {'0-0': 140, '1-2': 32}}
+    with no_warnings():
+        main.generate_table_pic(3, 3, [], {'content': []}, data, cell_merge_dict={'0-0': [1, 1]},
+                                cell_width=1, cell_height=1)
+
+    def measure(label, size):
+        width, height = main.get_font(font_size=size).getbbox(label)[2:]
+        return width + 20, height + 20
+
+    # 最下方一行确定前两列原有的不同宽度，最右侧一列确定前两行原有的不同高度。
+    w0, h0 = measure('I', 20)
+    w1, h_m = measure('M', 20)
+    w2, h1 = measure('I', 32)
+    h2 = max(h0, h_m)
+    assert w1 > w0 and h1 > h0
+    need_w, need_h = measure('WWW', 140)
+    add_w, add_h = math.ceil((need_w - w0 - w1 - 3) / 2), math.ceil((need_h - h0 - h1 - 3) / 2)
+    assert add_w > 0 and add_h > 0
+    w0, w1 = w0 + add_w, w1 + add_w
+    h0, h1 = h0 + add_h, h1 + add_h
+    dimensions = [(xy[2] - xy[0], xy[3] - xy[1]) for xy, _ in rectangles[1:]]
+    assert dimensions == [(w0 + w1 + 3, h0 + h1 + 3), (w2, h0), (w2, h1),
+                          (w0, h2), (w1, h2), (w2, h2)]
+
+
+def test_merged_size_warning_respects_user_widths():
+    content = 'ABC'
+    required = main.get_font(font_size=20).getbbox(content)[2] + 20
+
+    def render(second_width):
+        return main.generate_table_pic(
+            1, 2, [], {'content': []}, {'content': [[content]]}, cell_merge_dict={'0-0': [0, 1]},
+            col_width_dict={0: 10, 1: second_width},
+        )
+
+    # 第一列很窄，整段宽度连同 3 像素内间距恰好容纳内容时无需告警。
+    with no_warnings():
+        fits = render(required - 10 - 3)
+    with pytest.warns(TablePicWarning, match='列宽') as caught:
+        narrow = render(required - 10 - 3 - 1)
+    assert len(caught) == 1
+    assert narrow.width == fits.width - 1
