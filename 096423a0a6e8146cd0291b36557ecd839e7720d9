@@ -1,0 +1,25 @@
+tests/test_render.py
+  ecc893b59d8c0820 86-109
+src/tablepic/main.py
+  ecc893b59d8c0820 465
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.0",
+  "base_commit_sha": "096423a0a6e8146cd0291b36557ecd839e7720d9",
+  "prompts": {
+    "ecc893b59d8c0820": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bbd-459d-7100-9edf-0dda60e4b725",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 25,
+      "total_deletions": 1,
+      "accepted_lines": 25,
+      "overriden_lines": 0
+    }
+  }
+}
