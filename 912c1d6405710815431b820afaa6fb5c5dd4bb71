@@ -1,0 +1,27 @@
+README.md
+  ca5545a2a9ef7017 203
+tests/test_render.py
+  ca5545a2a9ef7017 2,64-97
+src/tablepic/main.py
+  ca5545a2a9ef7017 357-358,393-396,398-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.0",
+  "base_commit_sha": "912c1d6405710815431b820afaa6fb5c5dd4bb71",
+  "prompts": {
+    "ca5545a2a9ef7017": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b8c-79bf-7393-ae51-35910f5eb8aa",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 52,
+      "total_deletions": 6,
+      "accepted_lines": 51,
+      "overriden_lines": 0
+    }
+  }
+}
