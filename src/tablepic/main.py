@@ -26,6 +26,10 @@ def get_content_pos(rec_pos:list, content:str, font:ImageFont.FreeTypeFont, alig
         w, h = font.getbbox(item)[2:]
         c_w = max(c_w, w)
     c_h = h * len(content_list)
+    return __legacy_block_pos(rec_pos, c_w, c_h, align)
+
+
+def __legacy_block_pos(rec_pos, c_w, c_h, align):
     rec_width = rec_pos[2] - rec_pos[0]
     rec_height = rec_pos[3] - rec_pos[1]
     if align == 'center':
@@ -34,6 +38,28 @@ def get_content_pos(rec_pos:list, content:str, font:ImageFont.FreeTypeFont, alig
         return (int(rec_pos[0]+rec_width-c_w-5), int(rec_pos[1]+rec_height/2-c_h/2))
     elif align == 'left':
         return (int(rec_pos[0]+5), int(rec_pos[1]+rec_height/2-c_h/2))
+
+
+def __legacy_text_block(font, content):
+    """返回旧接口多行文字块的宽、高及边界框相对绘制原点的偏移。"""
+    if '\n' not in content:
+        return None
+    draw = ImageDraw.Draw(Image.new('RGB', (1, 1)))
+    left, top, right, bottom = draw.multiline_textbbox(
+        (0, 0), content, font=font, spacing=4, align='left',
+    )
+    return right - left, bottom - top, (left, top)
+
+
+def __draw_legacy_cell_text(draw, rec_pos, content, font, align, fill):
+    block = __legacy_text_block(font, content)
+    if block is None:
+        draw.text(get_content_pos(rec_pos, content, font, align), content, font=font, fill=fill)
+        return
+    width, height, (left, top) = block
+    x, y = __legacy_block_pos(rec_pos, width, height, align)
+    draw.multiline_text((x - left, y - top), content, font=font, fill=fill, spacing=4, align='left')
+
 
 def get_font(font_path:str=None, font_size:int=20) -> ImageFont.FreeTypeFont:
     """
@@ -139,20 +165,19 @@ def __get_data_info(data_dict:dict, key:str, i, j, v_default, v_type):
 
 
 def __calculate_data_cell_width_height(data_texts, data_dict, font_path, anchors, header_row):
-    """沿用旧接口的文字尺寸公式，记录每段文字所占的物理行列及所需尺寸。"""
+    """记录每个数据格所占的物理行列及含内边距的文字尺寸。"""
     widths, heights = [], []
     for (i, j), content in data_texts.items():
         font_size = __get_data_info(data_dict, 'font_size', i - header_row, j, 20, int)
         font = load_font_cached(font_path, font_size)
-        lines = content.split('\n')
-        width = 0
-        for line in lines:
-            w, h = font.getbbox(line)[2:]
-            width = max(width, w) + 20
-        height = h * len(lines) + 20
+        block = __legacy_text_block(font, content)
+        if block is None:
+            width, height = font.getbbox(content)[2:]
+        else:
+            width, height, _ = block
         down, right = anchors[i, j]
-        widths.append((j, right, width))
-        heights.append((i, down, height))
+        widths.append((j, right, width + 20))
+        heights.append((i, down, height + 20))
     return widths, heights
 
 
@@ -334,16 +359,16 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         header_font = load_font_cached(font_path, header_dict.get('font_size', __default_header_font_size)) \
             if type(header_dict.get('font_size', __default_header_font_size)) == int \
             else load_font_cached(font_path, header_dict['font_size'].get(idx, __default_header_font_size))
-        header_coord = get_content_pos(header_rec_pos, header_content, header_font, header_dict.get('align', 'center')) \
-            if type(header_dict.get('align', 'center')) == str \
-            else get_content_pos(header_rec_pos, header_content, header_font, header_dict['align'].get(idx, 'center'))
+        header_align = header_dict.get('align', 'center')
+        if isinstance(header_align, dict):
+            header_align = header_align.get(idx, 'center')
         draw.rectangle(header_rec_pos, fill=header_dict.get('bk_color', __default_header_bk_color)) \
             if type(header_dict.get('bk_color', __default_header_bk_color)) == str \
             else draw.rectangle(header_rec_pos, fill=header_dict['bk_color'].get(idx, __default_header_bk_color))
         header_fore_color = header_dict.get('fore_color', color_black) \
             if type(header_dict.get('fore_color', color_black)) == str \
             else header_dict['fore_color'].get(idx, color_black)
-        draw.text(header_coord, header_content, font=header_font, fill=header_fore_color)
+        __draw_legacy_cell_text(draw, header_rec_pos, header_content, header_font, header_align, header_fore_color)
 
     # Draw Data
     for (i, j), data_content in data_texts.items():
@@ -352,8 +377,9 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         data_rec_bk_color = __get_data_info(data_dict, 'bk_color', data_row, j, color_white, str)
         draw.rectangle(data_rec_coord, fill=data_rec_bk_color)
         data_font = load_font_cached(font_path, __get_data_info(data_dict, 'font_size', data_row, j, __default_data_font_size, int))
-        data_coord = get_content_pos(data_rec_coord, data_content, data_font, __get_data_info(data_dict, 'align', data_row, j, 'center', str))
-        draw.text(data_coord, data_content, font=data_font, fill=__get_data_info(data_dict, 'fore_color', data_row, j, color_black, str))
+        data_align = __get_data_info(data_dict, 'align', data_row, j, 'center', str)
+        data_fore_color = __get_data_info(data_dict, 'fore_color', data_row, j, color_black, str)
+        __draw_legacy_cell_text(draw, data_rec_coord, data_content, data_font, data_align, data_fore_color)
 
     # Draw footnote
     tp_dict = {-1: table_pos[3] + table_margin}

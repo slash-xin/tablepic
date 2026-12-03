@@ -5,7 +5,7 @@ import random
 import warnings
 
 import pytest
-from PIL import ImageColor
+from PIL import Image, ImageColor, ImageDraw, ImageOps
 
 from tablepic import main
 from tablepic.validation import TablePicWarning
@@ -204,3 +204,50 @@ def test_merged_size_warning_respects_user_widths():
         narrow = render(required - 10 - 3 - 1)
     assert len(caught) == 1
     assert narrow.width == fits.width - 1
+
+
+@pytest.mark.parametrize('section', ['header', 'data'])
+@pytest.mark.parametrize('align', ['left', 'center', 'right'])
+def test_multiline_ink_position_and_line_alignment(monkeypatch, section, align):
+    rectangles, _ = record_draw(monkeypatch)
+    # j 的墨迹超出绘制原点左侧，两行长短不同，可同时检验块的偏移和块内对齐。
+    content = 'j中8A\njg'
+    style = {'font_size': 26, 'align': align, 'bk_color': 'white', 'fore_color': 'black'}
+    header = dict(style, content=[content]) if section == 'header' else {'content': []}
+    data = dict(style, content=[[content]]) if section == 'data' else {'content': []}
+    with no_warnings():
+        image = main.generate_table_pic(1, 1, [], header, data, cell_width=140, cell_height=110,
+                                        pic_bk_color='white', table_line_color='white')
+
+    # 整张白底图上只有文字带墨，保留越过单元格边界的像素。
+    ink = ImageOps.invert(image.convert('L'))
+    left, top, right, bottom = ink.getbbox()
+    (x0, y0, x1, y1), _ = rectangles[1]
+    assert x0 <= left < right <= x1 and y0 <= top < bottom <= y1
+    assert abs((top + bottom) / 2 - (y0 + y1) / 2) <= 1
+    if align == 'center':
+        assert abs((left + right) / 2 - (x0 + x1) / 2) <= 1
+    elif align == 'left':
+        assert abs(left - x0 - 5) <= 1
+    else:
+        assert abs(x1 - right - 5) <= 1
+
+    reference = Image.new('L', image.size)
+    ImageDraw.Draw(reference).multiline_text((10, 10), content, font=main.get_font(font_size=26),
+                                             fill=255, spacing=4, align='left')
+    assert ink.crop(ink.getbbox()).tobytes() == reference.crop(reference.getbbox()).tobytes()
+
+
+def test_multiline_data_size_adds_padding_once(monkeypatch):
+    rectangles, _ = record_draw(monkeypatch)
+    content = 'j中8A\njg'
+    with no_warnings():
+        main.generate_table_pic(1, 1, [], {'content': []}, {'content': [[content]], 'font_size': 26},
+                                cell_width=1, cell_height=1)
+    font = main.get_font(font_size=26)
+    left, top, right, bottom = ImageDraw.Draw(Image.new('L', (1, 1))).multiline_textbbox(
+        (0, 0), content, font=font, spacing=4, align='left',
+    )
+    (x0, y0, x1, y1), _ = rectangles[1]
+    assert x1 - x0 == right - left + 20
+    assert y1 - y0 == bottom - top + 20
