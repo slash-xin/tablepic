@@ -1,12 +1,15 @@
 '''表格渲染与图片保存的测试。'''
 from importlib.resources import files
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image, ImageColor, ImageDraw
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFont
 
 from tablepic import main
+from tablepic.font import bundled_font_path
+from test_font import latin_only_font as latin_only_font
 
 
 def record_draw(monkeypatch):
@@ -179,3 +182,90 @@ def test_zero_width_table_skips_fills(monkeypatch):
 
     assert not rectangles
     assert image.getcolors() == [(image.width * image.height, ImageColor.getcolor('white', 'RGBA'))]
+
+
+def __render_text_cell(content, **style):
+    '''去掉边线和垂直留白，让图片高度等于文字块高度。'''
+    cells = {'content': [content], 'font_size': 24, 'padding_v': 0, **style}
+    return main.complex_table_pic(1, 1, [], cells, table_padding=0, table_line_width=0)
+
+
+def test_middle_blank_line_adds_reference_height_and_spacing():
+    font = ImageFont.truetype(bundled_font_path(), 24)
+    _, top, _, bottom = font.getbbox('a')
+    margin_rate = 0.3
+    before = __render_text_cell('a\nb', newline_margin_rate=margin_rate)
+    after = __render_text_cell('a\n\nb', newline_margin_rate=margin_rate)
+    assert after.height - before.height == __render_text_cell('国').height + math.ceil((bottom - top) * margin_rate)
+
+
+@pytest.mark.parametrize('lines', [('', 'a', 'b'), ('a', '', 'b'), ('a', 'b', '')],
+                         ids=['leading', 'middle', 'trailing'])
+def test_blank_line_positions_match_reference_character(monkeypatch, lines):
+    _, texts = record_draw(monkeypatch)
+    reference = __render_text_cell('\n'.join(line or '国' for line in lines))
+    reference_y = [xy[1] for xy, text in texts]
+    texts.clear()
+    actual = __render_text_cell('\n'.join(lines))
+    assert actual.height == reference.height
+    assert [xy[1] for xy, text in texts] == reference_y
+
+
+@pytest.mark.parametrize('blank', ['', '   '])
+def test_blank_row_uses_reference_height_and_zero_text_width(blank):
+    blank_cell = __render_text_cell(blank, padding_h=7)
+    assert blank_cell.height == __render_text_cell('国').height
+    assert blank_cell.width == 14
+
+
+def test_blank_row_sets_icon_size_in_another_row():
+    cells = {'content': ['', 'a\nb'], 'font_size': 24, 'padding_v': 10, 'icon_config': {1: 'percent_100@#f00'}}
+    image = main.complex_table_pic(2, 1, [], cells)
+    # 白底和黑字的红绿通道相等，二者之差只留下填满圆的红色图标。
+    left, top, right, bottom = ImageChops.subtract(image.getchannel('R'), image.getchannel('G')).getbbox()
+    expected_size = __render_text_cell('国', padding_v=10).height - 20
+    assert right - left == bottom - top == expected_size
+
+
+def test_blank_rows_use_each_font_path(latin_only_font, monkeypatch):
+    rectangles, _ = record_draw(monkeypatch)
+    cells = {'content': ['', ''], 'font_size': 24, 'font_path': {1: str(latin_only_font)}, 'padding_v': 0}
+    main.complex_table_pic(2, 1, [], cells)
+    heights = [bottom - top + 1 for (left, top, right, bottom), color in rectangles[1:]]
+    expected = []
+    for path, reference in [(bundled_font_path(), '国'), (str(latin_only_font), 'A')]:
+        _, top, _, bottom = ImageFont.truetype(path, 24).getbbox(reference)
+        expected.append(bottom - top)
+    assert heights == expected
+
+
+@pytest.mark.parametrize(('coverage', 'reference'), [({ord('g')}, 'g'), (set(), None), (None, None)])
+def test_blank_row_falls_back_to_remaining_glyph_or_font_metrics(monkeypatch, coverage, reference):
+    monkeypatch.setattr(main, 'codepoints', lambda path: coverage)
+    font = ImageFont.truetype(bundled_font_path(), 24)
+    _, texts = record_draw(monkeypatch)
+    image = __render_text_cell('')
+    if reference:
+        _, top, _, bottom = font.getbbox(reference)
+        expected_height, expected_offset = bottom - top, -top
+    else:
+        expected_height, expected_offset = sum(font.getmetrics()), 0
+    assert image.height == expected_height
+    assert [xy[1] for xy, text in texts] == [expected_offset]
+
+
+def test_reference_height_measured_once_per_size_in_each_render(monkeypatch):
+    measured_sizes = []
+    getbbox = ImageFont.FreeTypeFont.getbbox
+
+    def record_bbox(font, text, *args, **kwargs):
+        if text == '国':
+            measured_sizes.append(font.size)
+        return getbbox(font, text, *args, **kwargs)
+
+    monkeypatch.setattr(ImageFont.FreeTypeFont, 'getbbox', record_bbox)
+    cells = {'content': ['\n', '', '', ' '], 'font_size': {'r0': 20, 'r1': 28}}
+    for _ in range(2):
+        measured_sizes.clear()
+        main.complex_table_pic(2, 2, [], cells)
+        assert sorted(measured_sizes) == [20, 28]

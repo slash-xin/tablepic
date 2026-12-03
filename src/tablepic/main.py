@@ -16,7 +16,7 @@ from itertools import chain
 import numpy as np
 from PIL import Image, ImageFont, ImageDraw
 
-from .font import FontError, FontNotFoundError, MissingGlyphError, check_font_coverage, load_font, load_font_cached, resolve_font_path  # noqa: F401  异常类在此重新导出
+from .font import FontError, FontNotFoundError, MissingGlyphError, check_font_coverage, codepoints, load_font, load_font_cached, resolve_font_path  # noqa: F401  异常类在此重新导出
 from .validation import (TablePicWarning, WarningCollector, cell_keys, resolve_merges,
                          validate_complex_table_pic, validate_generate_table_pic)
 
@@ -534,6 +534,19 @@ def __get_content_size(font:ImageFont.FreeTypeFont, content:str, new_line_flag:b
         bbox = font.getbbox(content)
         return [bbox[2], bbox[3]-bbox[1], -bbox[1]]
 
+def __get_empty_line_size(font_path, font):
+    """按当前字体的参考字确定空行的高度和垂直偏移。"""
+    mapped = codepoints(font_path)
+    if mapped is not None:
+        for char in '国Ag':
+            if ord(char) in mapped:
+                _, height, offset = __get_content_size(font, char, new_line_flag=False)
+                if height > 0:
+                    return [0, height, offset]
+    ascent, descent = font.getmetrics()
+    return [0, ascent + descent, 0]
+
+
 def __get_cell_content_width_height(content_size:list, newline_margin_rate:float, cell_padding_h:int, cell_padding_v:int, icon_config:str=None) -> list:
     """
     计算单元格文本内容大小的宽度和高度，考虑内容在单元格内的水平、垂直间距；以及内容有换行的情况
@@ -829,6 +842,7 @@ def __get_table_size(row_num:int, col_num:int, col_width_dict:dict, row_height_d
         前者为每个单元格的大小，后者为每一行的高度、每一列的宽度
     """
     final_content_size_dict, final_row_height_dict, final_col_width_dict = {}, dict([i, 0] for i in range(row_num)), dict([i, 0] for i in range(col_num))
+    empty_line_sizes = {}
     for i in range(row_num):
         for j in range(col_num):
             __cell_coord = f'{i}-{j}'
@@ -837,13 +851,18 @@ def __get_table_size(row_num:int, col_num:int, col_width_dict:dict, row_height_d
                 continue
 
             # 计算内容的大小
-            __curr_size = __get_content_size(
-                load_font_cached(table_attribute_dict[__cell_coord]['font_path'], table_attribute_dict[__cell_coord]['font_size']),
-                table_attribute_dict[__cell_coord]['content'],
-            )
+            cell = table_attribute_dict[__cell_coord]
+            font_key = (cell['font_path'], cell['font_size'])
+            font = load_font_cached(*font_key)
+            __curr_size = __get_content_size(font, cell['content'])
+            for index, line in enumerate(__curr_size):
+                if line[1] == 0:
+                    if font_key not in empty_line_sizes:
+                        empty_line_sizes[font_key] = __get_empty_line_size(cell['font_path'], font)
+                    __curr_size[index] = empty_line_sizes[font_key]
             __curr_width_height = __get_cell_content_width_height(__curr_size,
                 table_attribute_dict['newline_margin_rate'], table_attribute_dict['padding_h'],
-                table_attribute_dict['padding_v'], table_attribute_dict[__cell_coord]['icon_config'])
+                table_attribute_dict['padding_v'], cell['icon_config'])
             final_content_size_dict[__cell_coord] = __curr_size
 
             # 处理合并单元格
