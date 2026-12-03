@@ -1,0 +1,31 @@
+tests/test_font.py
+  2a1228c152a9494c 17,56,119,168,258
+tests/test_render.py
+  2a1228c152a9494c 1-29
+tests/test_legacy_api.py
+  2a1228c152a9494c 1-11
+tests/test_golden.py
+  2a1228c152a9494c 1-161
+tests/golden/manifest.json
+  2a1228c152a9494c 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.0",
+  "base_commit_sha": "daad61d6812cc057222cbf8354ab58f190b3cb0a",
+  "prompts": {
+    "2a1228c152a9494c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b83-84fe-77b3-b2a9-34c8bc3608f2",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 212,
+      "total_deletions": 4,
+      "accepted_lines": 212,
+      "overriden_lines": 0
+    }
+  }
+}
