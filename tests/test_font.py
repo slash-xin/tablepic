@@ -25,7 +25,7 @@ def latin_only_font(tmp_path):
     '''一个只含拉丁字符的字体文件（取 Pillow 内嵌的默认字体），充当“用户指定但不包含中文”的字体。'''
     try:
         data = ImageFont.load_default(20).path.getvalue()
-    except AttributeError:
+    except (AttributeError, TypeError):
         pytest.skip('需要 Pillow >= 10.1')
     path = tmp_path / 'latin-only.ttf'
     path.write_bytes(data)
