@@ -12,8 +12,14 @@
   - [1. 概述](#1-概述)
   - [2. 安装](#2-安装)
   - [3. 版本说明](#3-版本说明)
-    - [v0.2.2](#v022)
+    - [v0.3.0](#v030)
       - [更新概览](#更新概览)
+      - [内置字体](#内置字体)
+      - [自定义字体](#自定义字体)
+      - [缺字检查](#缺字检查)
+      - [内置字体的许可与更新](#内置字体的许可与更新)
+    - [v0.2.2](#v022)
+      - [更新概览](#更新概览-1)
       - [索引支持详述](#索引支持详述)
       - [表格内容支持二维列表](#表格内容支持二维列表)
       - [图标支持](#图标支持)
@@ -47,13 +53,63 @@
 
 ## 2. 安装
 
-请使用pip来安装这个包。
+请使用pip来安装这个包（需要 Python 3.9 及以上版本）。
 
 ```shell
 pip install tablepic
 ```
 
 ## 3. 版本说明
+
+### v0.3.0
+
+#### 更新概览
+- 更新内容：字体不再依赖操作系统的系统字体，改为随包内置一个开源中文字体。
+  - 1、不传 `font_path` 时使用内置字体（Noto Sans SC，GBK 子集），在 Windows、macOS、Linux 以及没有任何字体的容器中输出一致。
+  - 2、`font_path` 改为可选参数（`complex_table_pic` 的参数顺序不变）；指定时只接受字体文件路径。
+  - 3、渲染前检查字体是否覆盖全部字符，缺字时抛出 `MissingGlyphError`，不再出现文字被悄悄吞掉或显示为方框的情况。
+  - 4、版本要求 Python >= 3.9。
+
+#### 内置字体
+内置字体是 [Noto Sans SC](https://github.com/notofonts/noto-cjk) Regular（与思源黑体同源）的 GBK 子集。安装后即可渲染中文和英文，无需任何配置；各平台、各机器的输出完全一致（列宽由字体测量得到，字体相同，布局才相同）。覆盖范围：
+- 中文：GBK 收录的全部汉字，含简体、繁体常用字和生僻姓名字（如 堃、喆、昇）
+- 英文：基本拉丁字母、数字、拉丁补充与扩展-A（含拼音声调字母）
+- 其他：日文假名、希腊与西里尔字母、常用标点、货币、数学符号、箭头、带圈数字、制表符、全角字符
+
+```python
+import tablepic as tp
+
+title_list = [{'content': '各区域数据统计'}]
+cell_dict = {'content': [['区域', '指标'], ['华东', '1,200']]}
+img = tp.complex_table_pic(2, 2, title_list, cell_dict)      # 不需要 font_path
+img = tp.generate_table_pic(2, 2, title_list, {'content': ['区域', '指标']}, {'content': [['华东', '1,200']]})
+```
+
+#### 自定义字体
+传入字体文件路径（`str` 或 `pathlib.Path`），标题、脚注、单元格仍可单独指定 `font_path`。`.ttc` 文件默认使用第一个 face。文件不存在或无法加载时抛出 `FontNotFoundError`。
+
+```python
+tp.complex_table_pic(2, 2, title_list, cell_dict, font_path='/path/to/your/font.ttf')
+```
+
+#### 缺字检查
+内置字体只覆盖中英文及常用符号。渲染前，`tablepic` 会检查每个实际使用的字体（包括单独指定的标题、脚注、单元格字体）是否包含全部待渲染的字符；缺字时抛出 `MissingGlyphError` 并列出字符与码点，此时请通过 `font_path` 指定包含这些字符的字体文件：
+
+```python
+import tablepic as tp
+
+try:
+    tp.complex_table_pic(1, 1, [{'content': 't'}], {'content': ['서울']})
+except tp.MissingGlyphError as e:
+    print(e)
+# 内置字体（Noto Sans SC，GBK 子集）不支持以下 2 个字符：서(U+C11C) 울(U+C6B8)。内置字体覆盖中文（简体、繁体常用字）、英文及常用符号；其他文字（如韩文、emoji）请通过 font_path 参数指定包含这些字符的字体文件。
+```
+
+`FontNotFoundError`、`MissingGlyphError` 都是 `FontError` 的子类，可统一捕获。
+
+#### 内置字体的许可与更新
+- 字体许可为 SIL Open Font License 1.1，全文随包分发（`tablepic/fonts/OFL.txt`），不改变 tablepic 本身的 MIT 许可。
+- 字体由 `tools/build_font.py` 生成：从上游 tag `Sans2.004` 下载官方字体并校验 sha256，子集化为 GBK 字符集，并自检字符不丢失。来源、校验和、字符集规则记录在 `tablepic/fonts/manifest.json`。更换或更新字体时重新运行该脚本即可（仅维护时需要 fontTools）。
 
 ### v0.2.2
 
@@ -453,7 +509,7 @@ v0.0.4版本的结果：
 - col_num:int, 必选参数，指定表格的总列数
 - title_list:list[dict], 必选参数，指定标题内容及设置
 - cell_dict:dict, 必选参数，指定表格的内容及设置
-- font_path:str, 必选参数，指定全局的字体文件路径
+- font_path:str=None, 可选参数，指定全局的字体文件路径；默认使用内置字体（Noto Sans SC，GBK 子集），详见 [v0.3.0 版本说明](#v030)
 - img_path:str=None, 可选参数，指定图片的生成路径；若不指定，则返回Image对象，可用于 `combine_multiple_pic` 函数，将多个图片合并
 - footnote_list:list[dict], 可选参数，指定脚注内容及设置
 - col_width_dict:dict, 可选参数，自定义列的宽度；默认会根据内容及字体大小自动计算
@@ -883,7 +939,7 @@ tp.generate_table_pic(10, 8, title_list=title_list, header_dict=header_dict,
 
 ### 修改字体
 
-目前，标题、表头、数据内容过的字体不能单独设置，当设定字体文件后，所有内容都会使用该字体呈现。
+`font_path` 为可选参数：不指定时使用内置字体（Noto Sans SC，GBK 子集），v0.3.0 起不再按操作系统查找系统字体。目前，标题、表头、数据内容的字体不能单独设置，当设定字体文件后，所有内容都会使用该字体呈现。
 
 ```python
 import tablepic as tp
@@ -948,3 +1004,5 @@ tp.generate_table_pic(10, 8, title_list=title_list, header_dict=header_dict,
 # 许可
 
 请参见[许可文件](LICENSE)。
+
+内置字体 Noto Sans SC 以 SIL Open Font License 1.1 授权，全文随包分发，见 [`src/tablepic/fonts/OFL.txt`](./src/tablepic/fonts/OFL.txt)。
