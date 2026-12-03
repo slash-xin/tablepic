@@ -20,17 +20,18 @@ class WarningCollector:
     def __init__(self):
         self._groups = {}
 
-    def add(self, category, detail):
-        self._groups.setdefault(category, []).append(detail)
+    def add(self, category, detail, limit=None):
+        details, _ = self._groups.setdefault(category, ([], limit))
+        details.append(detail)
 
     def __bool__(self):
         return bool(self._groups)
 
     def message(self):
         groups = []
-        for category, details in self._groups.items():
-            if category == '未匹配到单元格的样式键':
-                details = [*details[:5], f'共 {len(details)} 个']
+        for category, (details, limit) in self._groups.items():
+            if limit is not None:
+                details = [*details[:limit], f'共 {len(details)} 个']
             groups.append(f'{category}：{"、".join(details)}')
         return '；'.join(groups)
 
@@ -56,10 +57,10 @@ def _validate_size_dict(sizes, count, name, collector):
             positive = size.is_finite() and size > 0
         else:
             positive = isinstance(size, Real) and not isinstance(size, bool) and 0 < size < inf
-        if positive:
-            result[index] = size
+        if positive and (pixels := int(size)) == size:
+            result[index] = pixels
         else:
-            collector.add('尺寸配置无效', f'{name}[{index!r}] 的值应为有限正数，收到 {size!r}')
+            collector.add('尺寸配置无效', f'{name}[{index!r}] 的值应为正整数，收到 {size!r}')
     return result
 
 
@@ -181,7 +182,7 @@ def __style_overrides(values, position, expected_type, inherit_none, unmatched, 
     result = {}
     for index, value in values.items():
         if index in unmatched:
-            collector.add('未匹配到单元格的样式键', f'{position}[{index!r}]')
+            collector.add('未匹配到单元格的样式键', f'{position}[{index!r}]', limit=5)
         elif isinstance(value, expected_type) or (value is None and inherit_none):
             result[index] = value
         else:

@@ -125,16 +125,20 @@ def test_unknown_icon_lists_available_names():
     assert 'percent' in message
 
 
-@pytest.mark.parametrize(('config', 'expected_format'), [
+@pytest.mark.parametrize(('config', 'expected_message'), [
     ('arrow_up', '名称@颜色'),
+    ('@#f00', '图标名不能为空'),
+    ('arrow_up@', '图标颜色不能为空'),
     (' PERCENT_oops @#f00', 'percent_<数值>'),
     ('percent_@#f00', 'percent_<数值>'),
+    ('percent_nan@#f00', '0 到 100 之间的数值'),
+    ('percent_inf@#f00', '0 到 100 之间的数值'),
 ])
-def test_invalid_icon_reports_format_and_original_value(config, expected_format):
+def test_invalid_icon_reports_reason_and_original_value(config, expected_message):
     with pytest.raises(ValueError) as error:
         __render_icon(config)
     message = str(error.value)
-    assert expected_format in message and config in message
+    assert expected_message in message and config in message
 
 
 def test_small_row_renders_one_pixel_icon():

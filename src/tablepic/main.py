@@ -481,6 +481,10 @@ def __get_icon_image(icon_config:str, icon_size:int=40):
     except ValueError:
         raise ValueError(f'icon_config 格式应为“名称@颜色”，收到 {icon_config!r}') from None
     name = name.strip().lower()
+    if not name:
+        raise ValueError(f'图标名不能为空，收到 {icon_config!r}')
+    if not color.strip():
+        raise ValueError(f'图标颜色不能为空，收到 {icon_config!r}')
     aliases = {'cicle_neutral': 'circle_neutral'}
     name = aliases.get(name, name)
     if name.startswith('percent') and '_' in name:
@@ -489,6 +493,8 @@ def __get_icon_image(icon_config:str, icon_size:int=40):
             percent = float(name.split('_')[1])
         except ValueError:
             raise ValueError(f'百分比图标应为 percent_<数值>（例如 percent_36 或 percent_36.5），收到 {icon_config!r}') from None
+        if not math.isfinite(percent):
+            raise ValueError(f'百分比应为 0 到 100 之间的数值，收到 {icon_config!r}')
         return __generate_percent_icon(percent / 100, color, (icon_size, icon_size))
 
     root_path = os.path.join(os.path.dirname(__file__), 'assets')

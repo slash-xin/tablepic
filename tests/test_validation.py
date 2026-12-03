@@ -1,5 +1,7 @@
 '''新旧 API 校验、合并定位及告警的回归测试。'''
+import inspect
 import re
+import warnings
 from decimal import Decimal
 
 import numpy as np
@@ -303,6 +305,16 @@ def test_warning_combines_settings_extra_content_and_small_sizes(capsys):
     __same_pixels(actual, expected)
 
 
+def test_warning_points_to_public_api_call():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', TablePicWarning)
+        call_line = inspect.currentframe().f_lineno + 1
+        main.complex_table_pic(1, 1, [], {'content': ['A']}, col_width_dict={0: 1})
+    warning, = caught
+    assert warning.category is TablePicWarning
+    assert (warning.filename, warning.lineno) == (__file__, call_line)
+
+
 @pytest.mark.parametrize(('render', 'styles'), [
     (__complex, {'cell_dict': {'content': ['A', 'B', 'C', 'D'], 'colour': 'red',
                               'back_color': {'r2': 'blue'}}}),
@@ -354,7 +366,8 @@ def test_invalid_size_indices_warn_once_and_leave_canvas_unchanged(render, setti
 
 
 @pytest.mark.parametrize('render', [__complex, __legacy])
-@pytest.mark.parametrize('size', [0, -1.5, True, None, '100', float('nan'), float('inf')])
+@pytest.mark.parametrize('size', [0, -1.5, True, None, '100', float('nan'), float('inf'),
+                                  250.5, Decimal('250.5')])
 def test_invalid_size_values_warn_once_and_use_automatic_size(render, size):
     with no_warnings():
         reference = render()
@@ -362,18 +375,22 @@ def test_invalid_size_values_warn_once_and_use_automatic_size(render, size):
         actual = render(col_width_dict={0: size}, row_height_dict={1: size})
     assert len(caught) == 1
     message = str(caught[0].message)
+    assert '尺寸配置无效' in message
     assert 'col_width_dict[0]' in message and 'row_height_dict[1]' in message
     __same_pixels(actual, reference)
 
 
-@pytest.mark.parametrize('size_type', [int, float, Decimal])
-def test_complex_size_equal_to_content_has_no_warning(size_type):
+@pytest.mark.parametrize(('size_type', 'extra'), [(int, 0), (float, 10), (Decimal, 10)])
+def test_complex_integral_size_at_least_content_size_is_used(size_type, extra):
     settings = dict(row_num=1, col_num=1, cell_dict={'content': ['ABC']}, table_padding=0, table_line_width=0)
     with no_warnings():
         measured = __complex(**settings)
-        equal = __complex(**settings, col_width_dict={0: size_type(measured.width)},
-                          row_height_dict={0: size_type(measured.height)})
-    __same_pixels(equal, measured)
+        width, height = measured.width + extra, measured.height + extra
+        actual = __complex(**settings, col_width_dict={0: size_type(width)},
+                           row_height_dict={0: size_type(height)})
+    assert actual.size == (width, height)
+    if extra == 0:
+        __same_pixels(actual, measured)
 
 
 def test_legacy_size_compares_content_and_keeps_user_overrides():
