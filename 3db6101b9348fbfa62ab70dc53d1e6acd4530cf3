@@ -1,0 +1,29 @@
+src/tablepic/main.py
+  c4fe18fd37e351f3 13,18-19,70-74,85-92,130,142-143,147-155,219-224,226,241-245,255-256,680,699,708-709,711-712,747,763,769,777,793,795,820-821,825-826,847,860,871,946-950,956,964-966,1010
+tests/test_validation.py
+  c4fe18fd37e351f3 1-237,240-242,245-337
+src/tablepic/validation.py
+  c4fe18fd37e351f3 1-145,147-161,164-165,171-266
+src/tablepic/__init__.py
+  c4fe18fd37e351f3 12,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.0",
+  "base_commit_sha": "3db6101b9348fbfa62ab70dc53d1e6acd4530cf3",
+  "prompts": {
+    "c4fe18fd37e351f3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b98-9145-7360-ac3f-13118f8296cf",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 704,
+      "total_deletions": 130,
+      "accepted_lines": 622,
+      "overriden_lines": 15
+    }
+  }
+}
