@@ -1,3 +1,5 @@
 include LICENSE
 include README.md
 recursive-include src/tablepic/assets *.png
+recursive-include src/tablepic/fonts *.otf *.txt *.json
+recursive-include tools *.py

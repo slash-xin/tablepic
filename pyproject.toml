@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tablepic"
-version = "0.2.2"
+version = "0.3.0"
 authors = [
   { name="Xin Yan", email="slash.xin@gmail.com" },
 ]
 description = "A package can generate a picture which contains a table."
 readme = "readme_pypi.md"
-requires-python = ">=3.5"
+requires-python = ">=3.9"
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -22,3 +22,15 @@ classifiers = [
 [project.urls]
 "Homepage" = "https://github.com/slash-xin/tablepic"
 "Bug Tracker" = "https://github.com/slash-xin/tablepic/issues"
+
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# 内置字体随包分发（Noto Sans SC 的 GBK 子集，OFL 1.1），由 tools/build_font.py 生成
+[tool.setuptools.package-data]
+tablepic = ["assets/*.png", "fonts/NotoSansSC-GBK.otf", "fonts/OFL.txt", "fonts/manifest.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
