@@ -354,6 +354,8 @@ def __convert_hex_to_rgba(hex_color:str) -> tuple:
    将十六进制的颜色转换为RGBA格式
     """
     hex_color = hex_color.lstrip('#')
+    if len(hex_color) == 3:
+        hex_color = ''.join(digit * 2 for digit in hex_color)
     return tuple(int(hex_color[i:i + 2], 16) for i in (0, 2, 4)) + (255,)  # Add alpha channel
 
 def __replace_png_color_resize(png_path:str, replace_color:str, new_size:tuple, target_color:str='#000000') -> Image:
@@ -387,12 +389,21 @@ def __get_icon_image(icon_config:str, icon_size:int=40):
     """
     根据图标属性获取图标的Image对象。结果只取决于参数，相同的 (图标属性, 尺寸) 在进程内只生成一次。
     """
-    root_path = os.path.join(os.path.dirname(__file__), 'assets')
     name, color = icon_config.split('@')
-    if name.lower()[:7] == 'percent':
+    name = name.strip().lower()
+    aliases = {'cicle_neutral': 'circle_neutral'}
+    name = aliases.get(name, name)
+    if name.startswith('percent') and '_' in name:
         return __generate_percent_icon(float(name.split('_')[1])/100, color, (icon_size, icon_size))
-    else:
-        return __replace_png_color_resize(os.path.join(root_path, f'{name.lower()}.png'), color, (icon_size, icon_size))
+
+    root_path = os.path.join(os.path.dirname(__file__), 'assets')
+    icon_path = os.path.join(root_path, f'{name}.png')
+    if not os.path.isfile(icon_path):
+        with os.scandir(root_path) as entries:
+            names = sorted(entry.name[:-4] for entry in entries if entry.name.endswith('.png') and entry.is_file())
+        names.append('percent_<百分比数值>')
+        raise ValueError(f'未知图标“{name}”，可用图标有：{"、".join(names)}')
+    return __replace_png_color_resize(icon_path, color, (icon_size, icon_size))
 
 
 def __get_default_config():

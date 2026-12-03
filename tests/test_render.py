@@ -1,4 +1,5 @@
 '''表格渲染与图片保存的测试。'''
+from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -60,3 +61,37 @@ def test_save_transparent_table_as_png(tmp_path):
         assert saved.format == 'PNG'
         assert saved.mode == 'RGBA'
         assert [pixel[3] for pixel in __corner_pixels(saved)] == [0] * 4
+
+
+def __render_icon(config):
+    return main.complex_table_pic(1, 1, [], {'content': ['A'], 'icon_config': config})
+
+
+@pytest.mark.parametrize(('config', 'canonical'), [
+    ('cicle_neutral@#f00', 'circle_neutral@#f00'),
+    (' CICLE_NEUTRAL @#f00', 'circle_neutral@#ff0000'),
+    (' PERCENT_50 @#f00', 'percent_50@#f00'),
+])
+def test_icon_name_renders_identical_pixels(config, canonical):
+    actual = __render_icon(config)
+    expected = __render_icon(canonical)
+    assert actual.size == expected.size
+    assert actual.mode == expected.mode
+    assert actual.tobytes() == expected.tobytes()
+
+
+def test_circle_neutral_packaged_asset():
+    assets = files('tablepic').joinpath('assets')
+    assert assets.joinpath('circle_neutral.png').is_file()
+    assert not assets.joinpath('cicle_neutral.png').is_file()
+
+
+def test_unknown_icon_lists_available_names():
+    with pytest.raises(ValueError, match='arrow_up') as error:
+        __render_icon('unknown_icon@#f00')
+
+    message = str(error.value)
+    for asset in files('tablepic').joinpath('assets').iterdir():
+        if asset.name.endswith('.png'):
+            assert asset.name[:-4] in message
+    assert 'percent' in message

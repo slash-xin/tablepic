@@ -200,7 +200,7 @@ cell_dict = {
 
 图标的类型即为上图中每个图标下方的名字，颜色通过十六进制颜色代码指定，两部分信息通过“@”进行分割。其中百分比图标可以指定具体的百分比数。
 
-> 注：受早期资源文件名拼写错误的影响，`circle_neutral` 目前需要写成 `cicle_neutral` 才能使用。
+> `circle_neutral` 和 `cicle_neutral` 两种写法都可以使用，推荐 `circle_neutral`。
 
 示例代码：
 
