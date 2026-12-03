@@ -95,3 +95,22 @@ def test_unknown_icon_lists_available_names():
         if asset.name.endswith('.png'):
             assert asset.name[:-4] in message
     assert 'percent' in message
+
+
+def test_small_row_renders_one_pixel_icon():
+    cells = {'content': ['A'], 'font_size': 8, 'padding_v': 0, 'icon_config': 'arrow_up@#f00'}
+    image = main.complex_table_pic(1, 1, [], cells)
+
+    # 只有图标含红色，统计它在最终图像中实际占用的像素数。
+    colors = image.getcolors(image.width * image.height)
+    assert sum(count for count, (red, green, blue, _) in colors if red > max(green, blue)) == 1
+
+
+def test_icon_on_short_content_preserves_column_width():
+    cells = {'content': ['A'], 'font_size': 8, 'padding_v': 0}
+    # 固定行高使图标可正常缩放，单列表的图宽差只取决于该列的宽度。
+    plain = main.complex_table_pic(1, 1, [], cells, row_height_dict={0: 40})
+    with_icon = main.complex_table_pic(1, 1, [], {**cells, 'icon_config': 'arrow_up@#f00'},
+                                       row_height_dict={0: 40})
+
+    assert with_icon.width >= plain.width

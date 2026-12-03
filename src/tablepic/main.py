@@ -465,9 +465,9 @@ def __get_cell_content_width_height(content_size:list, newline_margin_rate:float
     __newline_margin = math.ceil(content_size[0][1] * newline_margin_rate) if content_size else 0
     if len(content_size) > 1:
         height += (len(content_size) - 1) * __newline_margin
-    # TODO: 未来待优化：图标宽度的占位暂时以（行高-20）定义
+    # 单元格高度不足 20 像素时，图标不额外占用列宽。
     if icon_config:
-        width += height - 20
+        width += max(height - 20, 0)
     return [width, height]
 
 def __get_content_coord(rec_coord:list, content_size:list, align_h:str='center', align_v:str='center', x_adjust:int=0, y_adjust:int=0):
@@ -991,8 +991,8 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     __footnote_content_size, __footnote_rectangle_size = __get_title_footnote_size(footnote_list, __footnote_attribute_dict)
     # 计算表格单元格以及行、列的宽度和高度
     __cell_content_size_dict, __row_height_dict, __col_width_dict = __get_table_size(row_num, col_num, cell_dict, col_width_dict, row_height_dict, __table_attribute_dict)
-    # 图标的大小：最小的行高度
-    __table_attribute_dict['icon_size'] = min(__row_height_dict.values()) -20
+    # 图标大小取最小行高减 20，至少为 1 像素。
+    __table_attribute_dict['icon_size'] = max(1, min(__row_height_dict.values()) - 20)
 
     # 开始计算图片的总大小
     # 1. 宽度=max(标题宽度, 表格宽度, 脚注宽度)；其中表格宽度需要额外加上：表格线的宽度，表格左侧左右的padding宽度
