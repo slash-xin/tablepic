@@ -1,0 +1,47 @@
+{
+  "font": "Noto Sans SC Regular（与思源黑体 Source Han Sans 同源）",
+  "license": "SIL Open Font License 1.1，全文见同目录 OFL.txt",
+  "source": {
+    "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf",
+    "file": "NotoSansSC-Regular.otf",
+    "sha256": "faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9",
+    "size_bytes": 8331336,
+    "copyright": "© 2014-2021 Adobe (http://www.adobe.com/).",
+    "version": "Version 2.004;hotconv 1.0.118;makeotfexe 2.5.65603"
+  },
+  "subset": {
+    "file": "NotoSansSC-GBK.otf",
+    "sha256": "f20b68d1533a2cd10df437b30aecaa9479b83bd3f66c2fe9a95d87a049f16143",
+    "size_bytes": 6197976,
+    "glyphs": 22934,
+    "codepoints": 22618,
+    "family": "Noto Sans SC",
+    "full_name": "Noto Sans SC GBK Subset"
+  },
+  "charset": {
+    "rule": "GBK（CP936）全部两字节字符 ∪ 常用符号区段",
+    "common_ranges": [
+      "U+0020..U+007E",
+      "U+00A0..U+00FF",
+      "U+0100..U+017F",
+      "U+2000..U+206F",
+      "U+20A0..U+20CF",
+      "U+2100..U+214F",
+      "U+2190..U+21FF",
+      "U+2200..U+22FF",
+      "U+2460..U+24FF",
+      "U+2500..U+257F",
+      "U+25A0..U+25FF",
+      "U+3000..U+303F",
+      "U+3300..U+33FF",
+      "U+FF00..U+FFEF"
+    ],
+    "codepoints": 23246
+  },
+  "generated_at": "2026-12-03T03:26:59Z",
+  "tools": {
+    "python": "3.11.12",
+    "fonttools": "4.56.0",
+    "pillow": "12.3.0"
+  }
+}
