@@ -528,7 +528,7 @@ v0.0.4版本的结果：
 - title_list:list[dict], 必选参数，指定标题内容及设置
 - cell_dict:dict, 必选参数，指定表格的内容及设置
 - font_path:str=None, 可选参数，指定全局的字体文件路径；默认使用内置字体（Noto Sans SC，GBK 子集），详见 [v0.3.0 版本说明](#v030)
-- img_path:str=None, 可选参数，指定图片的生成路径；若不指定，则返回Image对象，可用于 `combine_multiple_pic` 函数，将多个图片合并。建议保存为 .png：本函数生成的是带透明通道的 RGBA 图像，保存为 .jpg 等不支持透明通道的格式会报错，此时请使用返回的图像对象并先转换，例如 `tp.complex_table_pic(...).convert('RGB').save('table.jpg')`
+- img_path:str=None, 可选参数，指定图片的保存路径。省略时返回 Image 对象，可用于 `combine_multiple_pic` 合并多张图片。保存为 JPEG 时会自动合成到白色背景上。需要保留透明背景时，请使用 PNG。
 - footnote_list:list[dict], 可选参数，指定脚注内容及设置
 - col_width_dict:dict, 可选参数，自定义列的宽度；默认会根据内容及字体大小自动计算
 - row_height_dict:dict, 可选参数，自定义行的高度；默认会根据内容及字体大小自动计算

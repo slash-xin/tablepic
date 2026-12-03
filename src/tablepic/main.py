@@ -925,6 +925,15 @@ def __collect_font_texts(title_list:list, title_attribute_dict:dict, footnote_li
     return font_texts
 
 
+def __save_image(image, img_path):
+    if image.mode == 'RGBA' and isinstance(img_path, (str, bytes, os.PathLike)):
+        path = os.fspath(img_path)
+        if os.path.splitext(os.fsdecode(path))[1].lower() in ('.jpg', '.jpeg'):
+            background = Image.new('RGBA', image.size, (255, 255, 255, 255))
+            image = Image.alpha_composite(background, image).convert('RGB')
+    image.save(img_path)
+
+
 def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict, font_path:str=None, img_path:str=None, footnote_list:list=[], col_width_dict:dict={},
         row_height_dict:dict={}, cell_merge_dict:dict={}, table_padding=30, table_line_width:int=3, table_line_color:str='#000000', pic_bk_color:str='#f1f2f6'):
     """
@@ -1020,6 +1029,6 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     __draw_title_footnote(draw, __footnote_coord_list, footnote_list, __footnote_attribute_dict)
     # 如果有图片路径则保存，否则返回图片对象
     if img_path:
-        image.save(img_path)
+        __save_image(image, img_path)
     else:
         return image
