@@ -133,6 +133,7 @@ def __update_golden(directory, environment):
 @pytest.fixture(scope='module')
 def golden_dir():
     directory = Path(__file__).with_name('golden')
+    manifest = directory / 'manifest.json'
     environment = {
         'python': f'{sys.version_info.major}.{sys.version_info.minor}',
         'pillow': PIL.__version__,
@@ -141,7 +142,9 @@ def golden_dir():
     }
     if os.environ.get('TABLEPIC_UPDATE_GOLDEN') == '1':
         __update_golden(directory, environment)
-    baseline = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+    elif not manifest.exists():
+        pytest.skip('未找到 golden 基线（tests/golden/manifest.json）')
+    baseline = json.loads(manifest.read_text(encoding='utf-8'))
     if environment != baseline:
         differences = [
             f'{key}（基线 {baseline.get(key)!r}，当前 {environment.get(key)!r}）'

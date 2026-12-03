@@ -51,6 +51,21 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
+  golden:
+    name: 像素回归（所有 golden 用例必须执行）
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e . pytest "pillow==12.3.0"
+      - shell: bash
+        run: |
+          python -m pytest tests/test_golden.py -q -rs | tee "$RUNNER_TEMP/golden-results.txt"
+          ! grep -q skipped "$RUNNER_TEMP/golden-results.txt"
+
   oldest-dependencies:
     name: pytest · oldest supported Pillow and numpy
     runs-on: ubuntu-24.04
