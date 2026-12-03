@@ -34,7 +34,8 @@ jobs:
   test:
     name: pytest · ${{ matrix.os }} · Python ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # macOS arm64 runner 排队可能很久，而排队时间计入超时
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -54,7 +55,7 @@ jobs:
   golden:
     name: 像素回归（所有 golden 用例必须执行）
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
