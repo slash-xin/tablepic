@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image, ImageFont, ImageDraw
 
 from .font import FontError, FontNotFoundError, MissingGlyphError, check_font_coverage, codepoints, load_font, load_font_cached, resolve_font_path  # noqa: F401  异常类在此重新导出
-from .validation import (TablePicWarning, WarningCollector, cell_keys, resolve_merges,
+from .validation import (TablePicWarning, WarningCollector, __validate_size_dict, cell_keys, resolve_merges,
                          validate_complex_table_pic, validate_generate_table_pic)
 
 
@@ -282,6 +282,8 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     normalized = {}
     layout = validate_generate_table_pic(row_num, col_num, title_list, header_dict, data_dict, footnote_list,
                                          cell_merge_dict, collector=issues, normalized=normalized)
+    col_width_dict = __validate_size_dict(col_width_dict, col_num, 'col_width_dict', issues)
+    row_height_dict = __validate_size_dict(row_height_dict, row_num, 'row_height_dict', issues)
     title_list, footnote_list = normalized['title_list'], normalized['footnote_list']
     header_dict, data_dict = normalized['header_dict'], normalized['data_dict']
     header_row = layout['header_row']
@@ -475,12 +477,20 @@ def __get_icon_image(icon_config:str, icon_size:int=40):
     """
     根据图标属性获取图标的Image对象。结果只取决于参数，相同的 (图标属性, 尺寸) 在进程内只生成一次。
     """
-    name, color = icon_config.split('@')
+    try:
+        name, color = icon_config.split('@')
+    except ValueError:
+        raise ValueError(f'icon_config 格式应为“名称@颜色”，收到 {icon_config!r}') from None
     name = name.strip().lower()
     aliases = {'cicle_neutral': 'circle_neutral'}
     name = aliases.get(name, name)
     if name.startswith('percent') and '_' in name:
-        return __generate_percent_icon(float(name.split('_')[1])/100, color, (icon_size, icon_size))
+        try:
+            # 沿用原来的数值段，避免额外的下划线改变已有图标的百分比。
+            percent = float(name.split('_')[1])
+        except ValueError:
+            raise ValueError(f'百分比图标应为 percent_<数值>（例如 percent_36 或 percent_36.5），收到 {icon_config!r}') from None
+        return __generate_percent_icon(percent / 100, color, (icon_size, icon_size))
 
     root_path = os.path.join(os.path.dirname(__file__), 'assets')
     icon_path = os.path.join(root_path, f'{name}.png')
@@ -1040,6 +1050,8 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     normalized = {}
     layout = validate_complex_table_pic(row_num, col_num, title_list, cell_dict, footnote_list,
                                         cell_merge_dict, collector=issues, normalized=normalized)
+    col_width_dict = __validate_size_dict(col_width_dict, col_num, 'col_width_dict', issues)
+    row_height_dict = __validate_size_dict(row_height_dict, row_num, 'row_height_dict', issues)
     title_list, cell_dict, footnote_list = normalized['title_list'], normalized['cell_dict'], normalized['footnote_list']
     # Default configuration value
     __default_config = __get_default_config()

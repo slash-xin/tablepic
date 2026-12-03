@@ -5,7 +5,7 @@ import random
 import warnings
 
 import pytest
-from PIL import Image, ImageColor, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageColor, ImageDraw
 
 from tablepic import main
 from tablepic.validation import TablePicWarning
@@ -66,9 +66,13 @@ def __check_grid(monkeypatch, rows, cols, header_rows, merges, full_rows=(), tit
             data_rows.append([labels.get((i, j), '서울' if j % 2 else None) for j in range(cols)])
         else:
             data_rows.append([labels[i, j] for j in range(cols) if (i, j) in labels])
+    data_coords = {(i - header_rows, j) for i, j in labels if i >= header_rows}
+    align = {'r1': 'left'} if any(i == 1 for i, j in data_coords) else {}
+    if (1, 2) in data_coords:
+        align['1-2'] = 'right'
     data = {
-        'content': data_rows, 'font_size': 14, 'align': {'r1': 'left', '1-2': 'right'},
-        'bk_color': {f'c{j}': data_colors[j] for j in range(cols)},
+        'content': data_rows, 'font_size': 14, 'align': align,
+        'bk_color': {f'c{j}': data_colors[j] for i, j in data_coords},
     }
     titles = [{'content': title, 'height': 52}] if title else []
     width, height, gap, margin = 72, 54, 3, 20
@@ -236,21 +240,27 @@ def test_merged_size_warning_respects_user_widths():
     assert narrow.width == fits.width - 1
 
 
+def __text_ink(image, background):
+    '''以底色为基准提取墨迹，保留文字边缘的抗锯齿像素。'''
+    return ImageChops.difference(image, Image.new(image.mode, image.size, background))
+
+
 @pytest.mark.parametrize('section', ['header', 'data'])
 @pytest.mark.parametrize('align', ['left', 'center', 'right'])
 def test_multiline_ink_position_and_line_alignment(monkeypatch, section, align):
     rectangles, _ = record_draw(monkeypatch)
     # j 的墨迹超出绘制原点左侧，两行长短不同，可同时检验块的偏移和块内对齐。
     content = 'j中8A\njg'
-    style = {'font_size': 26, 'align': align, 'bk_color': 'white', 'fore_color': 'black'}
+    background, foreground = '#263850', '#ffd56b'
+    style = {'font_size': 26, 'align': align, 'bk_color': background, 'fore_color': foreground}
     header = dict(style, content=[content]) if section == 'header' else {'content': []}
     data = dict(style, content=[[content]]) if section == 'data' else {'content': []}
     with no_warnings():
         image = main.generate_table_pic(1, 1, [], header, data, cell_width=140, cell_height=110,
-                                        pic_bk_color='white', table_line_color='white')
+                                        pic_bk_color=background, table_line_color=background)
 
-    # 整张白底图上只有文字带墨，保留越过单元格边界的像素。
-    ink = ImageOps.invert(image.convert('L'))
+    # 在整张图上提取文字，可检测越过单元格边界的墨迹。
+    ink = __text_ink(image, background)
     left, top, right, bottom = ink.getbbox()
     (x0, y0, x1, y1), _ = rectangles[1]
     assert x0 <= left < right <= x1 and y0 <= top < bottom <= y1
@@ -262,10 +272,11 @@ def test_multiline_ink_position_and_line_alignment(monkeypatch, section, align):
     else:
         assert abs(x1 - right - 5) <= 1
 
-    reference = Image.new('L', image.size)
+    reference = Image.new('RGB', image.size, background)
     ImageDraw.Draw(reference).multiline_text((10, 10), content, font=main.get_font(font_size=26),
-                                             fill=255, spacing=4, align='left')
-    assert ink.crop(ink.getbbox()).tobytes() == reference.crop(reference.getbbox()).tobytes()
+                                             fill=foreground, spacing=4, align='left')
+    reference_ink = __text_ink(reference, background)
+    assert ink.crop(ink.getbbox()).tobytes() == reference_ink.crop(reference_ink.getbbox()).tobytes()
 
 
 def test_multiline_data_size_adds_padding_once(monkeypatch):
@@ -286,12 +297,13 @@ def test_multiline_data_size_adds_padding_once(monkeypatch):
 @pytest.mark.parametrize('content', ['jWide header', 'row\nmerged'], ids=['single-line', 'multiline'])
 def test_header_grows_to_fit_text_and_contains_ink(monkeypatch, content):
     rectangles, _ = record_draw(monkeypatch)
-    header = {'content': ['', content], 'font_size': {1: 36}, 'bk_color': 'white'}
+    background = '#dbeaf2'
+    header = {'content': ['', content], 'font_size': {1: 36}, 'bk_color': background, 'fore_color': '#294273'}
     # 数据文字与背景同色，整张图中可见的墨迹只来自待测表头。
     with no_warnings():
         image = main.generate_table_pic(
-            2, 2, [], header, {'content': [['x', 'x']], 'fore_color': 'white'},
-            cell_width=1, cell_height=1, pic_bk_color='white', table_line_color='white',
+            2, 2, [], header, {'content': [['x', 'x']], 'bk_color': background, 'fore_color': background},
+            cell_width=1, cell_height=1, pic_bk_color=background, table_line_color=background,
         )
     font = main.get_font(font_size=36)
     if '\n' in content:
@@ -303,7 +315,7 @@ def test_header_grows_to_fit_text_and_contains_ink(monkeypatch, content):
         width, height = font.getbbox(content)[2:]
     (x0, y0, x1, y1), _ = rectangles[2]
     assert (x1 - x0, y1 - y0) == (width + 20, height + 20)
-    left, top, right, bottom = ImageOps.invert(image.convert('L')).getbbox()
+    left, top, right, bottom = __text_ink(image, background).getbbox()
     assert x0 <= left < right <= x1 and y0 <= top < bottom <= y1
 
 

@@ -1,5 +1,6 @@
 '''新旧 API 校验、合并定位及告警的回归测试。'''
 import re
+from decimal import Decimal
 
 import numpy as np
 import pytest
@@ -64,6 +65,21 @@ def test_bad_content_has_location(render, overrides, where):
         render(**overrides)
 
 
+@pytest.mark.parametrize('content', [
+    [('A', 'B'), ('C', 'D')], np.array([['A', 'B'], ['C', 'D']]),
+])
+def test_non_list_first_row_reports_required_grid_format(content):
+    with pytest.raises(ValueError) as caught:
+        __complex(cell_dict={'content': content})
+    assert "cell_dict['content'][0]" in str(caught.value)
+    assert '二维内容请使用列表的列表' in str(caught.value)
+
+
+def test_flat_tuple_content_keeps_pixels():
+    with no_warnings():
+        __same_pixels(__complex(cell_dict={'content': ('A', 'B', 'C', 'D')}), __complex())
+
+
 @pytest.mark.parametrize(('merges', 'where'), [
     ({'0-0': [1]}, '0-0'), ({'0-0': [0, 0, 0]}, '0-0'), ({'0-0': [-1, 0]}, '0-0'),
     ({'0-0': [0, 1.5]}, '0-0'), ({'0-0': [False, 0]}, '0-0'),
@@ -81,10 +97,17 @@ def test_invalid_merge_has_location(merges, where):
         resolve_merges(2, 3, merges, allow_sequential_index=True)
 
 
-@pytest.mark.parametrize('key', [0, '0,0', '0,-1', '-1,0', '-1-0', '2-0', '0_0'])
+@pytest.mark.parametrize('key', [0, '0,0', '0,-1', '-1,0', '-1-0', '0--1', '0_0'])
 def test_legacy_coordinates_reject_invalid_key(key):
-    with pytest.raises(ValueError, match=re.escape(str(key))):
-        main.generate_table_rec_coord(2, 3, [4, 8], cell_merge_dict={key: [0, 0]})
+    # 即使另一个键的跨度越界，也会先在入口报告键格式。
+    with pytest.raises(ValueError, match="键无法识别，应为 '行-列'") as caught:
+        main.generate_table_rec_coord(2, 3, [4, 8], cell_merge_dict={'0-0': [2, 3], key: [0, 0]})
+    assert f'cell_merge_dict[{key!r}]' in str(caught.value)
+
+
+def test_legacy_out_of_bounds_merge_key_has_valid_format():
+    with pytest.raises(ValueError, match="'2-0'.*未匹配可见锚点"):
+        main.generate_table_rec_coord(2, 3, [4, 8], cell_merge_dict={'2-0': [0, 0]})
 
 
 @pytest.mark.parametrize('key', [1, '0-2', '0,2', '0,-2', '-2,2', '-2,-2'])
@@ -209,6 +232,61 @@ def test_bad_specific_style_preserves_next_valid_override():
     __same_pixels(actual, reference)
 
 
+@pytest.mark.parametrize(('name', 'value'), [
+    ('font_path', 'ignored.ttf'), ('font_size', 30), ('back_color', '#f00'),
+    ('fore_color', '#00f'), ('align_h', 'left'), ('align_v', 'top'),
+    ('icon_config', 'arrow_up@#f00'),
+])
+def test_complex_unmatched_style_keys_warn_and_are_ignored(name, value):
+    cells = {'content': ['A', 'B', 'C']}
+    merges = {'0-0': [0, 1]}
+    with no_warnings():
+        reference = __complex(cell_dict=cells, cell_merge_dict=merges)
+    # 合并覆盖的坐标、越界序号以及越界行列都匹配不到。
+    keys = ['0-1', '0,-1', 3, 'r-3', 'c2']
+    with pytest.warns(TablePicWarning, match='未匹配到单元格的样式键') as caught:
+        actual = __complex(cell_dict={**cells, name: dict.fromkeys(keys, value)}, cell_merge_dict=merges)
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    assert all(f"cell_dict['{name}'][{key!r}]" in message for key in keys)
+    assert '共 5 个' in message
+    __same_pixels(actual, reference)
+
+
+def test_complex_style_keys_accept_all_aliases_and_physical_axes():
+    # 第二列和第二行均没有锚点，仍然允许用行列简写配置样式。
+    merges = {0: [1, 1], 1: [1, 0]}
+    valid = [0, 1, '0-2', '0,2', '0,-1', '-2,2', '-2,-1',
+             'r0', 'r1', 'r-2', 'r-1', 'c0', 'c1', 'c2', 'c-3', 'c-2', 'c-1']
+    with no_warnings():
+        __complex(col_num=3, cell_dict={'content': ['A', 'B'], 'back_color': dict.fromkeys(valid, '#f00')},
+                  cell_merge_dict=merges)
+
+
+def test_unsigned_dimensions_keep_row_and_column_style_keys():
+    cells = {'content': ['A'], 'back_color': {'r0': 'red', 'c0': 'blue'}}
+    with no_warnings():
+        validate_complex_table_pic(np.uint8(1), np.uint8(1), [], cells, [], {})
+
+
+def test_legacy_style_keys_use_visible_headers_and_relative_data_coordinates():
+    merges = {'0-0': [0, 1], '1-0': [0, 1]}
+    header = {'content': ['A', 'B'], 'font_size': {0: 20, 1: 25}}
+    data = {'content': [['C', 'D']], 'bk_color': dict.fromkeys(['r0', 'c0', 'c2', '0-2'], '#abc')}
+    with no_warnings():
+        reference = __legacy(col_num=3, header_dict=header, data_dict=data, cell_merge_dict=merges)
+    bad_header = dict(header, align={2: 'left', '0': 'left'})
+    bad_data = dict(data, fore_color=dict.fromkeys(['0-1', 'r1', 'c3', '1-2'], '#f00'))
+    with pytest.warns(TablePicWarning, match='未匹配到单元格的样式键') as caught:
+        actual = __legacy(col_num=3, header_dict=bad_header, data_dict=bad_data, cell_merge_dict=merges)
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    assert "header_dict['align'][2]" in message and "header_dict['align']['0']" in message
+    assert all(f"data_dict['fore_color'][{key!r}]" in message for key in ['0-1', 'r1', 'c3'])
+    assert '1-2' not in message and '共 6 个' in message
+    __same_pixels(actual, reference)
+
+
 def test_warning_combines_settings_extra_content_and_small_sizes(capsys):
     with no_warnings():
         expected = __complex()
@@ -225,6 +303,25 @@ def test_warning_combines_settings_extra_content_and_small_sizes(capsys):
     __same_pixels(actual, expected)
 
 
+@pytest.mark.parametrize(('render', 'styles'), [
+    (__complex, {'cell_dict': {'content': ['A', 'B', 'C', 'D'], 'colour': 'red',
+                              'back_color': {'r2': 'blue'}}}),
+    (__legacy, {'data_dict': {'content': [['C', 'D']], 'colour': 'red',
+                             'bk_color': {'r2': 'blue'}}}),
+])
+def test_unknown_unmatched_and_invalid_size_emit_one_warning(render, styles):
+    with no_warnings():
+        expected = render()
+    with pytest.warns(TablePicWarning) as caught:
+        actual = render(**styles, col_width_dict={2: 100}, row_height_dict={0: -1})
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    for detail in ('未知配置键', 'colour', '未匹配到单元格的样式键', 'r2',
+                   'col_width_dict[2]', 'row_height_dict[0]'):
+        assert detail in message
+    __same_pixels(actual, expected)
+
+
 def test_legacy_extra_header_warns_and_draws_only_visible_content():
     with no_warnings():
         reference = __legacy()
@@ -235,7 +332,41 @@ def test_legacy_extra_header_warns_and_draws_only_visible_content():
     __same_pixels(actual, reference)
 
 
-@pytest.mark.parametrize('size_type', [int, float])
+@pytest.mark.parametrize(('render', 'settings'), [
+    (__complex, {'row_num': 3, 'cell_dict': {'content': ['A'] * 6}}),
+    (__legacy, {'row_num': 3, 'data_dict': {'content': [['C', 'D'], ['E', 'F']]}}),
+])
+def test_invalid_size_indices_warn_once_and_leave_canvas_unchanged(render, settings):
+    # 两列三行：索引 2 只适用于行高。其余非法索引均不得替代合法行列或扩大画布。
+    widths = {0: 210, 2: 600, -1: 600, True: 600, '1': 600}
+    heights = {2: 80, 3: 600, -1: 600, 0.0: 600, '1': 600}
+    with no_warnings():
+        reference = render(**settings, col_width_dict={0: 210}, row_height_dict={2: 80})
+    with pytest.warns(TablePicWarning) as caught:
+        actual = render(**settings, col_width_dict=widths, row_height_dict=heights)
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    for key in (2, -1, True, '1'):
+        assert f'col_width_dict[{key!r}]' in message
+    for key in (3, -1, 0.0, '1'):
+        assert f'row_height_dict[{key!r}]' in message
+    __same_pixels(actual, reference)
+
+
+@pytest.mark.parametrize('render', [__complex, __legacy])
+@pytest.mark.parametrize('size', [0, -1.5, True, None, '100', float('nan'), float('inf')])
+def test_invalid_size_values_warn_once_and_use_automatic_size(render, size):
+    with no_warnings():
+        reference = render()
+    with pytest.warns(TablePicWarning) as caught:
+        actual = render(col_width_dict={0: size}, row_height_dict={1: size})
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    assert 'col_width_dict[0]' in message and 'row_height_dict[1]' in message
+    __same_pixels(actual, reference)
+
+
+@pytest.mark.parametrize('size_type', [int, float, Decimal])
 def test_complex_size_equal_to_content_has_no_warning(size_type):
     settings = dict(row_num=1, col_num=1, cell_dict={'content': ['ABC']}, table_padding=0, table_line_width=0)
     with no_warnings():

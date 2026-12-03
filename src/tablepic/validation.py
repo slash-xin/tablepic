@@ -1,7 +1,10 @@
 """校验表格的可见内容、合并范围与样式配置。"""
 import os
+import re
 import warnings
 from collections.abc import Mapping
+from decimal import Decimal
+from math import inf
 from numbers import Integral, Real
 
 import PIL
@@ -24,8 +27,12 @@ class WarningCollector:
         return bool(self._groups)
 
     def message(self):
-        return '；'.join(f'{category}：{"、".join(details)}'
-                        for category, details in self._groups.items())
+        groups = []
+        for category, details in self._groups.items():
+            if category == '未匹配到单元格的样式键':
+                details = [*details[:5], f'共 {len(details)} 个']
+            groups.append(f'{category}：{"、".join(details)}')
+        return '；'.join(groups)
 
 
 def cell_keys(i, j, row_num, col_num, visible_index):
@@ -36,6 +43,24 @@ def cell_keys(i, j, row_num, col_num, visible_index):
 
 def __integer(value):
     return isinstance(value, Integral) and not isinstance(value, bool)
+
+
+def __validate_size_dict(sizes, count, name, collector):
+    """保留有效的行高或列宽，向本次渲染的收集器报告被忽略的项。"""
+    result = {}
+    for index, size in sizes.items():
+        if not __integer(index) or not 0 <= index < count:
+            collector.add('尺寸配置无效', f'{name}[{index!r}] 的索引应为 0 到 {count - 1} 的整数')
+            continue
+        if isinstance(size, Decimal):
+            positive = size.is_finite() and size > 0
+        else:
+            positive = isinstance(size, Real) and not isinstance(size, bool) and 0 < size < inf
+        if positive:
+            result[index] = size
+        else:
+            collector.add('尺寸配置无效', f'{name}[{index!r}] 的值应为有限正数，收到 {size!r}')
+    return result
 
 
 def __sequence(value, position, allow_text=False):
@@ -62,9 +87,12 @@ def resolve_merges(row_num, col_num, merge_dict, allow_sequential_index):
         raise ValueError('cell_merge_dict 必须是字典')
     pending = dict(merge_dict)
     for key in pending:
-        # 字典会将 True、1.0 等同于整数键 1，需在按序号查找前区分类型。
-        if not isinstance(key, str) and not (allow_sequential_index and __integer(key)):
-            raise ValueError(f'cell_merge_dict[{key!r}] 的键无法识别')
+        if allow_sequential_index:
+            # 字典会将 True、1.0 等同于整数键 1，需在按序号查找前区分类型。
+            if not isinstance(key, str) and not __integer(key):
+                raise ValueError(f'cell_merge_dict[{key!r}] 的键无法识别')
+        elif not isinstance(key, str) or not re.fullmatch(r'[0-9]+-[0-9]+', key):
+            raise ValueError(f"cell_merge_dict[{key!r}] 的键无法识别，应为 '行-列'")
 
     anchors = {}
     covered = set()
@@ -131,21 +159,53 @@ __NEW_OVERRIDES = {'font_path': (str, os.PathLike), 'font_size': __FONT_SIZE, 'b
 __OLD_OVERRIDES = dict(__OLD_CELL, font_size=__FONT_SIZE, bk_color=__COLOR, fore_color=__COLOR)
 
 
-def __style_overrides(values, position, expected_type, inherit_none, collector):
-    """删除类型不符的逐格配置，使该位置继续查找行、列和默认样式。"""
+def __complex_style_keys(anchors, row_num, col_num):
+    for i in range(-int(row_num), row_num):
+        yield f'r{i}'
+    for j in range(-int(col_num), col_num):
+        yield f'c{j}'
+    for index, (i, j) in enumerate(anchors):
+        yield from cell_keys(i, j, row_num, col_num, index)
+
+
+def __legacy_data_style_keys(data_cells, header_row):
+    for row, coords in data_cells.items():
+        for _, col in coords:
+            yield f'r{row-header_row}'
+            yield f'c{col}'
+            yield f'{row-header_row}-{col}'
+
+
+def __style_overrides(values, position, expected_type, inherit_none, unmatched, collector):
+    """忽略未匹配的键和类型不符的样式，保留有效配置的优先级。"""
     result = {}
     for index, value in values.items():
-        if isinstance(value, expected_type) or (value is None and inherit_none):
+        if index in unmatched:
+            collector.add('未匹配到单元格的样式键', f'{position}[{index!r}]')
+        elif isinstance(value, expected_type) or (value is None and inherit_none):
             result[index] = value
         else:
             collector.add('样式类型错误，使用默认值', f'{position}[{index!r}]')
     return result if len(result) != len(values) else values
 
 
-def __config(config, name, styles, collector, overrides=None):
-    """保留有效样式的优先级；无需回退时继续使用传入的配置。"""
+def __required_content(config, name):
     if not isinstance(config, dict) or 'content' not in config:
         raise ValueError(f'{name} 缺少 content 键')
+    return config['content']
+
+
+def __config(config, name, styles, collector, overrides=None, valid_keys=()):
+    """保留有效样式的优先级；无需回退时继续使用传入的配置。"""
+    __required_content(config, name)
+    unmatched = {index for key in overrides or () if isinstance(config.get(key), dict)
+                 for index in config[key]}
+    if unmatched:
+        # 只存储用户指定的键，不为每个可见格额外保留全部别名。
+        for key in valid_keys:
+            unmatched.discard(key)
+            if not unmatched:
+                break
     result = config.copy()
     changed = False
     for key, value in config.items():
@@ -158,7 +218,7 @@ def __config(config, name, styles, collector, overrides=None):
         per_cell = overrides is not None and key in overrides
         if per_cell and isinstance(value, dict):
             inherit_none = styles is __NEW_CELL or name == 'data_dict'
-            result[key] = __style_overrides(value, position, overrides[key], inherit_none, collector)
+            result[key] = __style_overrides(value, position, overrides[key], inherit_none, unmatched, collector)
             if result[key] is not value:
                 changed = True
         elif value is None and (styles is __NEW_TITLE or (styles is __NEW_CELL and per_cell)):
@@ -209,9 +269,11 @@ def validate_complex_table_pic(row_num, col_num, title_list, cell_dict, footnote
     order = list(anchors)
     titles = __titles(title_list, 'title_list', __NEW_TITLE, issues)
     footnotes = __titles(footnote_list, 'footnote_list', __NEW_TITLE, issues)
-    cells = __config(cell_dict, 'cell_dict', __NEW_CELL, issues, __NEW_OVERRIDES)
+    cells = __config(cell_dict, 'cell_dict', __NEW_CELL, issues, __NEW_OVERRIDES,
+                     __complex_style_keys(order, row_num, col_num))
     content = __sequence(cells['content'], "cell_dict['content']", allow_text=True)
-    if len(content) and isinstance(content[0], list):
+    first = content[0] if len(content) else None
+    if isinstance(first, list):
         if len(content) != row_num:
             raise ValueError(f"cell_dict['content'] 有 {len(content)} 行，应与 row_num={row_num} 一致")
         for i, row in enumerate(content):
@@ -221,6 +283,13 @@ def validate_complex_table_pic(row_num, col_num, title_list, cell_dict, footnote
         for i, j in order:
             __text(content[i][j], f"cell_dict['content'][{i}][{j}]（锚点 {(i, j)}）")
     else:
+        if not isinstance(first, str):
+            try:
+                iter(first)
+            except TypeError:
+                pass
+            else:
+                raise ValueError("cell_dict['content'][0]：二维内容请使用列表的列表")
         cells = __linear_content(cells, 'cell_dict', order, issues)
     if normalized is not None:
         normalized.update(title_list=titles, footnote_list=footnotes, cell_dict=cells)
@@ -236,9 +305,7 @@ def validate_generate_table_pic(row_num, col_num, title_list, header_dict, data_
     anchors, covered = resolve_merges(row_num, col_num, cell_merge_dict, False)
     titles = __titles(title_list, 'title_list', __OLD_TITLE, issues)
     footnotes = __titles(footnote_list, 'footnote_list', __OLD_TITLE, issues)
-    header = __config(header_dict, 'header_dict', __OLD_CELL, issues, __OLD_OVERRIDES)
-    data = __config(data_dict, 'data_dict', __OLD_CELL, issues, __OLD_OVERRIDES)
-    rows = __sequence(data['content'], "data_dict['content']")
+    rows = __sequence(__required_content(data_dict, 'data_dict'), "data_dict['content']")
     header_row = row_num - len(rows)
     if header_row < 0:
         raise ValueError(f"data_dict['content'] 有 {len(rows)} 行，超过 row_num={row_num}")
@@ -249,6 +316,10 @@ def validate_generate_table_pic(row_num, col_num, title_list, header_dict, data_
             header_cells.append(coord)
         else:
             data_cells[coord[0]].append(coord)
+    header = __config(header_dict, 'header_dict', __OLD_CELL, issues, __OLD_OVERRIDES,
+                      range(len(header_cells)))
+    data = __config(data_dict, 'data_dict', __OLD_CELL, issues, __OLD_OVERRIDES,
+                    __legacy_data_style_keys(data_cells, header_row))
     header = __linear_content(header, 'header_dict', header_cells, issues)
     for i, coords in data_cells.items():
         position = f"data_dict['content'][{i-header_row}]（物理行 {i}）"

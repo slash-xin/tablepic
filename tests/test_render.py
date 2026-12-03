@@ -74,6 +74,7 @@ def __render_icon(config):
     ('cicle_neutral@#f00', 'circle_neutral@#f00'),
     (' CICLE_NEUTRAL @#f00', 'circle_neutral@#ff0000'),
     (' PERCENT_50 @#f00', 'percent_50@#f00'),
+    ('percent_3_6@#f00', 'percent_3@#f00'),
 ])
 def test_icon_name_renders_identical_pixels(config, canonical):
     actual = __render_icon(config)
@@ -124,6 +125,18 @@ def test_unknown_icon_lists_available_names():
     assert 'percent' in message
 
 
+@pytest.mark.parametrize(('config', 'expected_format'), [
+    ('arrow_up', '名称@颜色'),
+    (' PERCENT_oops @#f00', 'percent_<数值>'),
+    ('percent_@#f00', 'percent_<数值>'),
+])
+def test_invalid_icon_reports_format_and_original_value(config, expected_format):
+    with pytest.raises(ValueError) as error:
+        __render_icon(config)
+    message = str(error.value)
+    assert expected_format in message and config in message
+
+
 def test_small_row_renders_one_pixel_icon():
     cells = {'content': ['A'], 'font_size': 8, 'padding_v': 0, 'icon_config': 'arrow_up@#f00'}
     image = main.complex_table_pic(1, 1, [], cells)
@@ -143,12 +156,23 @@ def test_icon_on_short_content_preserves_column_width():
     assert with_icon.width >= plain.width
 
 
-def __assert_grid_scan(image, points, cell_spans, line_width, padding):
+def test_icon_adds_its_size_to_column_width():
+    cells = {'content': ['A']}
+    layout = {'table_padding': 0, 'table_line_width': 0}
+    plain = main.complex_table_pic(1, 1, [], cells, **layout)
+    with_icon = main.complex_table_pic(1, 1, [], {**cells, 'icon_config': 'arrow_up@#f00'}, **layout)
+
+    # 无留白和边线时，画布尺寸就是唯一单元格的宽高。
+    icon_size = plain.height - 20
+    assert with_icon.width - plain.width == icon_size > 0
+
+
+def __assert_grid_scan(image, points, cell_spans, line_width, padding_before, padding_after):
     '''逐像素核对整条扫描线，包括画布留白、两侧外框和格间线。'''
-    spans = [('white', padding), ('purple', line_width)]
+    spans = [('white', padding_before), ('purple', line_width)]
     for color, length in cell_spans:
         spans.extend([(color, length), ('purple', line_width)])
-    spans.append(('white', padding))
+    spans.append(('white', padding_after))
     expected = []
     for color, length in spans:
         expected.extend([ImageColor.getcolor(color, 'RGBA')] * length)
@@ -156,31 +180,37 @@ def __assert_grid_scan(image, points, cell_spans, line_width, padding):
 
 
 @pytest.mark.parametrize('line_width', [0, 1, 3])
-@pytest.mark.parametrize('padding', [0, 5])
+@pytest.mark.parametrize(('padding', 'pad_h', 'pad_t', 'pad_b'), [
+    (0, 0, 0, 0), (5, 5, 5, 5), ({'padding_h': 0, 'padding_t': 5}, 0, 5, 30),
+], ids=['zero-padding', 'uniform-padding', 'asymmetric-padding'])
 @pytest.mark.parametrize('merged', [False, True], ids=['plain', 'merged'])
-def test_grid_line_width(monkeypatch, line_width, padding, merged):
+def test_grid_line_width(monkeypatch, line_width, padding, pad_h, pad_t, pad_b, merged):
     rectangles, _ = record_draw(monkeypatch)
     cells = {
         'content': [['A', 'B'], ['C', 'D']], 'font_size': 12,
-        'back_color': {'0-0': 'red', '0-1': 'green', '1-0': 'blue', '1-1': 'gold'},
+        'back_color': {'0-0': 'red', '1-0': 'blue', '1-1': 'gold'},
     }
+    if not merged:
+        cells['back_color']['0-1'] = 'green'
     image = main.complex_table_pic(
         2, 2, [], cells, col_width_dict={0: 60, 1: 75}, row_height_dict={0: 42, 1: 50},
         cell_merge_dict={'0-0': [0, 1]} if merged else {}, table_padding=padding,
         table_line_width=line_width, table_line_color='purple', pic_bk_color='white',
     )
     # 两列共 135 像素，两行共 92 像素。无论是否合并，画布尺寸都沿用原布局。
-    assert image.size == (135 + 3 * line_width + 2 * padding, 92 + 3 * line_width + 2 * padding)
+    assert image.size == (135 + 3 * line_width + 2 * pad_h, 92 + 3 * line_width + pad_t + pad_b)
     rect_by_color = {color: xy for xy, color in rectangles}
+    # 画布会裁掉越界的绘制，单独核对底矩形的闭区间坐标。
+    assert rect_by_color['purple'] == (pad_h, pad_t, image.width - pad_h - 1, image.height - pad_b - 1)
     # 从格子左上角向内取一个像素，离开居中的文字。
     top = [('red', 135 + line_width)] if merged else [('red', 60), ('green', 75)]
     for spans in (top, [('blue', 60), ('gold', 75)]):
         y = rect_by_color[spans[0][0]][1] + 1
-        __assert_grid_scan(image, ((x, y) for x in range(image.width)), spans, line_width, padding)
+        __assert_grid_scan(image, ((x, y) for x in range(image.width)), spans, line_width, pad_h, pad_h)
     for upper, lower in [('red', 'blue'), ('red' if merged else 'green', 'gold')]:
         x = rect_by_color[lower][0] + 1
         __assert_grid_scan(image, ((x, y) for y in range(image.height)),
-                           [(upper, 42), (lower, 50)], line_width, padding)
+                           [(upper, 42), (lower, 50)], line_width, pad_t, pad_b)
     if line_width == 0:
         assert ImageColor.getcolor('purple', 'RGBA') not in {
             color for count, color in image.getcolors(image.width * image.height)
