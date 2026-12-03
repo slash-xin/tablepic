@@ -12,6 +12,11 @@ authors = [
 description = "A package can generate a picture which contains a table."
 readme = "readme_pypi.md"
 requires-python = ">=3.9"
+# pillow: FreeTypeFont.getbbox() 从 8.0.0 起提供；numpy: 1.19.3 起提供 Python 3.9 的 wheel
+dependencies = [
+    "pillow>=8.0.0",
+    "numpy>=1.19.3",
+]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
