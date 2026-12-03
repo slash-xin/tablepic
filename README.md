@@ -8,6 +8,8 @@
 
 # TablePic
 
+[![CI](https://github.com/slash-xin/tablepic/actions/workflows/ci.yml/badge.svg)](https://github.com/slash-xin/tablepic/actions/workflows/ci.yml)
+
 - [TablePic](#tablepic)
   - [1. 概述](#1-概述)
   - [2. 安装](#2-安装)

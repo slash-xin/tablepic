@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  lint:
+    name: Lint (pyflakes, syntax errors)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ruff
+      # 只启用 pyflakes（未使用的导入、未定义名称等）和语法错误检查，保证现有代码通过
+      - run: ruff check --select F,E9 src tests tools benchmarks
+
+  test:
+    name: pytest · ${{ matrix.os }} · Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the package with its declared dependencies
+        run: python -m pip install -e . pytest
+      - name: Run tests
+        run: python -m pytest -q
+
+  oldest-dependencies:
+    name: pytest · oldest supported Pillow and numpy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.9"
+      # pyproject.toml 声明的下限必须真的可用
+      - name: Install with pillow==8.0.0 and numpy==1.19.3
+        run: python -m pip install "pillow==8.0.0" "numpy==1.19.3" pytest -e .
+      - name: Run tests
+        run: python -m pytest -q
+
+  package:
+    name: Build, check metadata, test the built artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: python -m pip install build twine && python -m build
+      - name: Check package metadata
+        run: python -m twine check dist/*
+      - name: The wheel must contain the bundled font
+        run: python -m zipfile -l dist/*.whl | grep 'tablepic/fonts/NotoSansSC-GBK.otf'
+      - name: Install from the wheel and run the tests against the installed package
+        run: |
+          python -m venv /tmp/wheel-env
+          /tmp/wheel-env/bin/python -m pip install dist/*.whl pytest
+          cd /tmp
+          /tmp/wheel-env/bin/python -c "import tablepic; assert 'site-packages' in tablepic.__file__, tablepic.__file__"
+          /tmp/wheel-env/bin/python -m pytest -q -c /dev/null "$GITHUB_WORKSPACE/tests"
+      - name: Install from the sdist and smoke-test the default font
+        run: |
+          python -m venv /tmp/sdist-env
+          /tmp/sdist-env/bin/python -m pip install dist/*.tar.gz
+          cd /tmp
+          /tmp/sdist-env/bin/python -c "import tablepic; print(tablepic.complex_table_pic(2, 2, [{'content': 'sdist 安装后渲染'}, {'content': '中文 OK'}], {'content': ['区域', '数值', '华东', '1,200']}).size)"
