@@ -9,9 +9,10 @@ History:
 '''
 import os
 import math
-import sys
 import numpy as np
 from PIL import Image, ImageFont, ImageDraw
+
+from .font import FontError, FontNotFoundError, MissingGlyphError, check_font_coverage, load_font, resolve_font_path  # noqa: F401  异常类在此重新导出
 
 
 def get_content_pos(rec_pos:list, content:str, font:ImageFont.FreeTypeFont, align:str='center'):
@@ -30,24 +31,16 @@ def get_content_pos(rec_pos:list, content:str, font:ImageFont.FreeTypeFont, alig
     elif align == 'left':
         return (int(rec_pos[0]+5), int(rec_pos[1]+rec_height/2-c_h/2))
 
-def get_font(font_path:str=None, font_size:int=20):
+def get_font(font_path:str=None, font_size:int=20) -> ImageFont.FreeTypeFont:
     """
     Returns a font object based on the given font path and font size.
-    :param font_path: (str) The path to the font file. Default is None.
+    :param font_path: (str) The path to the font file. Default is None, which means the bundled font
+        (Noto Sans SC, GBK subset) is used instead of guessing a system font.
     :param font_size: (int) The size of the font to be returned. Default is 20.
     :return: (PIL.ImageFont.FreeTypeFont) The font object.
+    :raises FontNotFoundError: The font file does not exist or cannot be loaded.
     """
-    if font_path:
-        return ImageFont.truetype(font_path, font_size)
-    else:
-        if sys.platform == 'win32':
-            return ImageFont.truetype('simhei', font_size)
-        elif sys.platform  in ("linux", "linux2"):
-            return ImageFont.truetype('DejaVuSan', font_size)
-        elif sys.platform == 'darwin':
-            return ImageFont.truetype('PingFang', font_size)
-        else:
-            return ImageFont.load_default()
+    return load_font(resolve_font_path(font_path), font_size)
 
 
 def generate_table_rec_coord(row_num:int, col_num:int, start_pos:list, margin:int=3, cell_width:int=150, cell_height:int=50,
@@ -210,8 +203,16 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         0 rows downward and 1 column to the right.
     :param pic_bk_color: str, optional parameter. Set the background color of the picture, default value is '#FFFFFF'.
     :param table_line_color: str, optional parameter. Set the line color of the table, default value is '#E8EAED'.
-    :param font_path: str, optional parameter. Given the font path to set a new font for the text (including title, header, data).
+    :param font_path: str, optional parameter. The font file used for all the text (title, header, data, footnote).
+        Default is None, which means the bundled font (Noto Sans SC, GBK subset; covers Chinese, English and common symbols) is used.
+        Other scripts (e.g. Korean, emoji) require a font file that contains them, otherwise MissingGlyphError is raised.
+    :raises FontNotFoundError: The font file does not exist or cannot be loaded.
+    :raises MissingGlyphError: The font does not contain some of the characters to be rendered.
     """
+    # Resolve the font file (None -> bundled font) and make sure it covers every character before drawing anything
+    font_path = resolve_font_path(font_path)
+    check_font_coverage({font_path: [item['content'] for item in title_list] + [item['content'] for item in footnote_list]
+                                        + list(header_dict.get('content', [])) + [cell for row in data_dict.get('content', []) for cell in row]})
     # Define default values
     __default_title_font_size = 40
     __default_footnote_font_size = 30
@@ -731,6 +732,8 @@ def __process_table_attribute(font_path:str, row_num:int, col_num:int, cell_dict
                 for (__attr_name, __attr_type, __attr_default, __attr_obj), __cell_v, __col_v, __row_v in
                     zip(__attribute_list, __cell_attribute_list, __col_attribute_list, __row_attr_list)
             ])
+            # 记录单元格的文本内容，供渲染前的缺字检查使用
+            table_attribute_dict[__cell_coord]['content'] = cell_dict['content'][i][j] if table_attribute_dict['content_dim'] == 2 else cell_dict['content'][__cell_idx]
             # 额外处理图标属性：有图标属性的单元格全部默认右对齐
             table_attribute_dict[__cell_coord]['align_h'] = 'right' if table_attribute_dict[__cell_coord]['icon_config'] else table_attribute_dict[__cell_coord]['align_h']
 
@@ -903,7 +906,22 @@ def __draw_table(draw:ImageDraw.Draw, image:Image, row_num:int, col_num:int, cel
 
 
 
-def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict, font_path:str, img_path:str=None, footnote_list:list=[], col_width_dict:dict={},
+def __collect_font_texts(title_list:list, title_attribute_dict:dict, footnote_list:list, footnote_attribute_dict:dict, table_attribute_dict:dict) -> dict:
+    """
+    汇总每个字体文件需要渲染的全部文本：{字体文件路径: [文本, ...]}，用于渲染前的字体校验与缺字检查。
+    """
+    font_texts = {}
+    for items, attribute_dict in ((title_list, title_attribute_dict), (footnote_list, footnote_attribute_dict)):
+        for idx, item in enumerate(items):
+            font_texts.setdefault(attribute_dict[idx]['font_path'], []).append(item['content'])
+    for attribute in table_attribute_dict.values():
+        # 单元格的属性是字典；表格整体属性（数值、合并信息等）不是
+        if isinstance(attribute, dict) and 'font_path' in attribute:
+            font_texts.setdefault(attribute['font_path'], []).append(attribute['content'])
+    return font_texts
+
+
+def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict, font_path:str=None, img_path:str=None, footnote_list:list=[], col_width_dict:dict={},
         row_height_dict:dict={}, cell_merge_dict:dict={}, table_padding=30, table_line_width:int=3, table_line_color:str='#000000', pic_bk_color:str='#f1f2f6'):
     """
     生成复杂的二维表格图像，与 generate_table_pic() 函数不同，此函数不再区分表头部分和数据部分，统一视为单元格。
@@ -918,7 +936,10 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
             `font_path`, `font_size`, `back_color`, `fore_color`, `align_h`, `align_v`, `height`, `width`, `padding_h`, `padding_v`。
         取值示例：
             - `{'content': ['Header1','Header2','Data1','Data2'], 'back_color': {'r0': '#FFFF00'}, 'fore_color': {'c1':'#00FF00'}, 'align_h': {6: 'left'}}`
-    :param font_path: str, 设置表格默认的字体文件路径
+    :param font_path: str, 可选参数，设置表格默认的字体文件路径。默认为 None，此时使用内置字体（Noto Sans SC，GBK 子集；覆盖中英文及常用符号），
+        不再按操作系统查找系统字体。内置字体不包含的文字（如韩文、emoji）需要指定包含这些字符的字体文件，否则抛出 MissingGlyphError。
+    :raises FontNotFoundError: 字体文件不存在或无法加载。
+    :raises MissingGlyphError: 字体不包含某些待渲染的字符。
     :param img_path: str, 可选参数：设置保存图像的路径；如果设置为 None，则返回图像对象
     :param footnote_list: list, 可选参数，设置表格的脚注，取值方法同标题
     :param col_width_dict: dict, 可选参数，自定义列宽，示例：{0: 200} 表示第一列宽度为200像素。默认会根据文本内容自动计算合适的宽度。
@@ -930,18 +951,20 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     :param pic_bk_color: str, 可选参数，设置图片整个的背景色，默认为浅灰色：'#F1F2F6'
     :param table_line_color: str, 可选参数，设置表格线条的颜色，默认为黑色：'#000000'
     """
-    # Deafault configuration value
+    # 解析字体文件（None 表示内置字体）
+    font_path = resolve_font_path(font_path)
+    # Default configuration value
     __default_config = __get_default_config()
-    # 处理标题的属性
+    # 处理标题、脚注、表格/单元格的属性
     __title_attribute_dict = __process_title_attribute(font_path, title_list, __default_config)
+    __footnote_attribute_dict = __process_footnote_attribute(font_path, footnote_list, __default_config)
+    __table_attribute_dict = __process_table_attribute(font_path, row_num, col_num, cell_dict, cell_merge_dict, __default_config)
+    # 校验用到的字体文件，并检查是否覆盖全部待渲染的字符（缺字时抛出 MissingGlyphError）
+    check_font_coverage(__collect_font_texts(title_list, __title_attribute_dict, footnote_list, __footnote_attribute_dict, __table_attribute_dict))
     # 计算标题的大小
     __title_content_size, __title_rectangle_size = __get_title_footnote_size(title_list, __title_attribute_dict)
-    # 处理脚注的属性
-    __footnote_attribute_dict = __process_footnote_attribute(font_path, footnote_list, __default_config)
     # 计算脚注的大小
     __footnote_content_size, __footnote_rectangle_size = __get_title_footnote_size(footnote_list, __footnote_attribute_dict)
-    # 处理表格/单元格的属性
-    __table_attribute_dict = __process_table_attribute(font_path, row_num, col_num, cell_dict, cell_merge_dict, __default_config)
     # 计算表格单元格以及行、列的宽度和高度
     __cell_content_size_dict, __row_height_dict, __col_width_dict = __get_table_size(row_num, col_num, cell_dict, col_width_dict, row_height_dict, __table_attribute_dict)
     # 图标的大小：最小的行高度
