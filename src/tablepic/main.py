@@ -9,10 +9,11 @@ History:
 '''
 import os
 import math
+import functools
 import numpy as np
 from PIL import Image, ImageFont, ImageDraw
 
-from .font import FontError, FontNotFoundError, MissingGlyphError, check_font_coverage, load_font, resolve_font_path  # noqa: F401  异常类在此重新导出
+from .font import FontError, FontNotFoundError, MissingGlyphError, check_font_coverage, load_font, load_font_cached, resolve_font_path  # noqa: F401  异常类在此重新导出
 
 
 def get_content_pos(rec_pos:list, content:str, font:ImageFont.FreeTypeFont, align:str='center'):
@@ -110,10 +111,10 @@ def __process_title_footnote(title_or_footnote:list, default_align:str, default_
 def __get_max_width_title_footnote(title_list:list, footnote_list:list, font_path:str) -> int:
     max_width = 0
     for title in title_list:
-        title_font = get_font(font_path, title['font_size'])
+        title_font = load_font_cached(font_path, title['font_size'])
         max_width = max(max_width, title_font.getbbox(title['content'])[2])
     for footnote in footnote_list:
-        footnote_font = get_font(font_path, footnote['font_size'])
+        footnote_font = load_font_cached(font_path, footnote['font_size'])
         max_width = max(max_width, footnote_font.getbbox(footnote['content'])[2])
     return max_width
 
@@ -137,7 +138,7 @@ def __calculate_data_cell_width_height(row_num:int, data_dict:dict, font_path:st
     header_row = row_num - len(data_dict['content'])
     for i, data_line in enumerate(data_dict['content']):
         for j, data_content in enumerate(data_line):
-            data_font = get_font(font_path, __get_data_info(data_dict, 'font_size', i, j, 20, int))
+            data_font = load_font_cached(font_path, __get_data_info(data_dict, 'font_size', i, j, 20, int))
             c_w, c_h = 0, 0
             for item in data_content.split('\n'):
                 w, h = data_font.getbbox(item)[2:]
@@ -270,16 +271,16 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     for idx, title in enumerate(title_list):
         title_rec_coord = [0, tp_dict.get(idx-1, 0), pic_width, title['height'] + tp_dict.get(idx-1, 0)]
         tp_dict[idx] = title_rec_coord[3]
-        title_font = get_font(font_path, title['font_size'])
+        title_font = load_font_cached(font_path, title['font_size'])
         title_coord = get_content_pos(title_rec_coord, title['content'], title_font, title['align'])
         draw.text(title_coord, title['content'], font=title_font, fill=title['color'])
 
     # Draw Header
     for idx, header_content in enumerate(header_dict['content']):
         header_rec_pos = cell_pos_list[idx]
-        header_font = get_font(font_path, header_dict.get('font_size', __default_header_font_size)) \
+        header_font = load_font_cached(font_path, header_dict.get('font_size', __default_header_font_size)) \
             if type(header_dict.get('font_size', __default_header_font_size)) == int \
-            else get_font(font_path, header_dict['font_size'].get(idx, __default_header_font_size))
+            else load_font_cached(font_path, header_dict['font_size'].get(idx, __default_header_font_size))
         header_coord = get_content_pos(header_rec_pos, header_content, header_font, header_dict.get('align', 'center')) \
             if type(header_dict.get('align', 'center')) == str \
             else get_content_pos(header_rec_pos, header_content, header_font, header_dict['align'].get(idx, 'center'))
@@ -297,7 +298,7 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
             data_rec_coord = cell_pos_list[idx + 1 + (i * col_num) + j]
             data_rec_bk_color = __get_data_info(data_dict, 'bk_color', i, j, color_white, str)
             draw.rectangle(data_rec_coord, fill=data_rec_bk_color)
-            data_font = get_font(font_path, __get_data_info(data_dict, 'font_size', i, j, __default_data_font_size, int))
+            data_font = load_font_cached(font_path, __get_data_info(data_dict, 'font_size', i, j, __default_data_font_size, int))
             data_coord = get_content_pos(data_rec_coord, data_content, data_font, __get_data_info(data_dict, 'align', i, j, 'center', str))
             draw.text(data_coord, data_content, font=data_font, fill=__get_data_info(data_dict, 'fore_color', i, j, color_black, str))
 
@@ -306,7 +307,7 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     for idx, footnote in enumerate(footnote_list):
         footnote_rec_coord = [0, tp_dict[idx-1], pic_width, footnote['height'] + tp_dict[idx-1]]
         tp_dict[idx] = footnote_rec_coord[3]
-        footnote_font = get_font(font_path, footnote['font_size'])
+        footnote_font = load_font_cached(font_path, footnote['font_size'])
         footnote_coord = get_content_pos(footnote_rec_coord, footnote['content'], footnote_font, footnote['align'])
         draw.text(footnote_coord, footnote['content'], font=footnote_font, fill=footnote['color'])
     if img_path:
@@ -381,9 +382,10 @@ def __generate_percent_icon(percent:float, color:str, size:tuple=(40, 40)) -> Im
     return image.resize(size)
 
 
+@functools.lru_cache(maxsize=512)
 def __get_icon_image(icon_config:str, icon_size:int=40):
     """
-    根据图标属性获取图标的Image对象
+    根据图标属性获取图标的Image对象。结果只取决于参数，相同的 (图标属性, 尺寸) 在进程内只生成一次。
     """
     root_path = os.path.join(os.path.dirname(__file__), 'assets')
     name, color = icon_config.split('@')
@@ -597,7 +599,7 @@ def __get_title_footnote_size(title_list:list, title_attribute_dict:dict) -> lis
     """
     title_content_size, title_rectangle_size = [], []
     for idx, title in enumerate(title_list):
-        __font = ImageFont.truetype(title_attribute_dict[idx]['font_path'], title_attribute_dict[idx]['font_size'])
+        __font = load_font_cached(title_attribute_dict[idx]['font_path'], title_attribute_dict[idx]['font_size'])
         __size = __get_content_size(__font, title['content'], new_line_flag=False)
         title_content_size.append(__size)
         title_rectangle_size.append([
@@ -639,7 +641,7 @@ def __draw_title_footnote(draw:ImageDraw, content_coord_list:list, title_footnot
     """
     for idx, title in enumerate(title_footnote_list):
         draw.text(content_coord_list[idx], title['content'], fill=attribute_dict[idx]['color'],
-            font=ImageFont.truetype(attribute_dict[idx]['font_path'], attribute_dict[idx]['font_size']))
+            font=load_font_cached(attribute_dict[idx]['font_path'], attribute_dict[idx]['font_size']))
 
 def __get_same_idx(i:int, j:int, row_num:int, col_num:int, type:str) -> list:
     """
@@ -781,7 +783,7 @@ def __get_table_size(row_num:int, col_num:int, cell_dict:dict, col_width_dict:di
 
             # 计算内容的大小
             __curr_size = __get_content_size(
-                ImageFont.truetype(table_attribute_dict[__cell_coord]['font_path'], table_attribute_dict[__cell_coord]['font_size']),
+                load_font_cached(table_attribute_dict[__cell_coord]['font_path'], table_attribute_dict[__cell_coord]['font_size']),
                 # cell_dict['content'][__cell_idx]
                 lam_get_centent(__cell_idx, i, j, table_attribute_dict['content_dim']),
             )
@@ -892,13 +894,13 @@ def __draw_table(draw:ImageDraw.Draw, image:Image, row_num:int, col_num:int, cel
             __cell_content = lam_get_centent(__cell_idx, i, j, table_attribute_dict['content_dim'])
             if len(__cell_content.split('\n')) == 1:
                 draw.text(__content_coord, __cell_content,
-                        font=ImageFont.truetype(table_attribute_dict[__cell_coord]['font_path'], table_attribute_dict[__cell_coord]['font_size']),
+                        font=load_font_cached(table_attribute_dict[__cell_coord]['font_path'], table_attribute_dict[__cell_coord]['font_size']),
                         fill=table_attribute_dict[__cell_coord]['fore_color'])
             else:
                 # 有换行符的内容分两行输出
                 for __content, __coord in zip(__cell_content.split('\n'), __content_coord):
                     draw.text(__coord, __content,
-                        font=ImageFont.truetype(table_attribute_dict[__cell_coord]['font_path'], table_attribute_dict[__cell_coord]['font_size']),
+                        font=load_font_cached(table_attribute_dict[__cell_coord]['font_path'], table_attribute_dict[__cell_coord]['font_size']),
                         fill=table_attribute_dict[__cell_coord]['fore_color'])
             # 图标处理
             if table_attribute_dict[__cell_coord]['icon_config']:

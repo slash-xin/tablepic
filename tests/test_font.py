@@ -2,13 +2,14 @@
 import hashlib
 import io
 import json
+import os
 import pathlib
 
 import pytest
 from PIL import Image, ImageFont
 
 import tablepic as tp
-from tablepic import font as font_module
+from tablepic import font as font_module, main as main_module
 
 FONT_DIR = pathlib.Path(font_module.__file__).parent / 'fonts'
 MANIFEST = json.loads((FONT_DIR / 'manifest.json').read_text(encoding='utf-8'))
@@ -229,3 +230,70 @@ def test_explicit_none_font_path_in_title_and_footnote_means_default_font():
 def test_explicit_none_cell_font_path_means_default_font():
     cells = {'content': [['表格', 'abc']], 'font_path': {'0-0': None}}
     assert tp.complex_table_pic(1, 2, TITLES, cells).size == tp.complex_table_pic(1, 2, TITLES, {'content': [['表格', 'abc']]}).size
+
+
+# ---------- 渲染过程中复用字体对象与图标 ----------
+
+ICON_CELLS = {'content': [['区域', '指标1', '指标2', '备注'], ['华东', '1,200', '96.5%', '正常'], ['华北', '1,100', '88.3%', '预警'], ['合计', '2,300', '92.4%', '达标']],
+              'icon_config': {'1-1': 'arrow_up@#2a6e3f', '2-1': 'arrow_down@#c12c1f', '1-2': 'percent_96.5@#2a6e3f', '2-2': 'percent_88.3@#f39c12'}}
+GRID_CELLS = {'content': [[f'{r},{c}' for c in range(8)] for r in range(20)]}
+GRID_ICONS = {'content': GRID_CELLS['content'],
+              'icon_config': {f'{r}-{c}': ['arrow_up@#2a6e3f', 'arrow_down@#c12c1f', 'circle_up@#f39c12'][(r + c) % 3] for r in range(1, 20) for c in range(8)}}
+
+
+@pytest.fixture(autouse=True)
+def _clear_render_caches():
+    """渲染缓存是进程级的，逐个用例清空，保证计数与结果不受其他用例影响。"""
+    font_module._font_object.cache_clear()
+    main_module.__get_icon_image.cache_clear()
+    yield
+    font_module._font_object.cache_clear()
+    main_module.__get_icon_image.cache_clear()
+
+
+def _render_both(api, cells):
+    if api == 'complex_table_pic':
+        return tp.complex_table_pic(4, 4, TITLES, cells)
+    return tp.generate_table_pic(4, 4, TITLES, {'content': ['h1', 'h2', 'h3', 'h4']}, {'content': [['a', 'b', 'c', 'd']] * 3})
+
+
+@pytest.mark.parametrize('api', ['complex_table_pic', 'generate_table_pic'])
+def test_reused_fonts_and_icons_do_not_change_pixels(monkeypatch, api):
+    """同环境对比：关掉复用（每次重新加载字体、重新生成图标）与开启复用，输出必须逐像素一致。"""
+    with monkeypatch.context() as patched:
+        patched.setattr(main_module, 'load_font_cached', font_module.load_font)
+        patched.setattr(main_module, '__get_icon_image', main_module.__get_icon_image.__wrapped__)
+        reference = _render_both(api, ICON_CELLS).tobytes()
+    assert _render_both(api, ICON_CELLS).tobytes() == reference
+
+
+def test_one_font_object_per_font_size(monkeypatch):
+    loads = []
+    real = ImageFont.truetype
+    monkeypatch.setattr(ImageFont, 'truetype', lambda *args, **kwargs: (loads.append(args), real(*args, **kwargs))[1])
+    tp.complex_table_pic(20, 8, TITLES, GRID_CELLS)      # 160 个单元格：标题 40 号、单元格 20 号
+    assert {size for _, size, *_ in loads} == {20, 40}
+    assert len(loads) <= 3                                # 此前为每个单元格加载两次，共 320 次
+
+
+def test_one_icon_per_config_and_size():
+    tp.complex_table_pic(20, 8, TITLES, GRID_ICONS)      # 152 个图标格，3 种图标
+    assert main_module.__get_icon_image.cache_info().currsize == 3
+
+
+def test_font_object_cache_reuses_and_reloads_on_change(tmp_path, latin_only_font):
+    font_file = tmp_path / 'copy.ttf'
+    font_file.write_bytes(latin_only_font.read_bytes())
+    first = font_module.load_font_cached(font_file, 20)
+    assert font_module.load_font_cached(str(font_file), 20) is first
+    assert font_module.load_font_cached(font_file, 30) is not first
+    stat = font_file.stat()
+    os.utime(font_file, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))   # 模拟字体文件被替换
+    assert font_module.load_font_cached(font_file, 20) is not first
+
+
+def test_font_object_cache_is_bounded_and_public_api_stays_uncached():
+    assert font_module._font_object.cache_info().maxsize <= 128
+    assert tp.main.get_font(None, 20) is not tp.main.get_font(None, 20)
+    path = font_module.bundled_font_path()
+    assert font_module.load_font(path, 20) is not font_module.load_font(path, 20)

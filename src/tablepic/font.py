@@ -89,15 +89,40 @@ def resolve_font_path(font_path=None) -> str:
     return path
 
 
+def _truetype(path: str, font_size, index: int) -> ImageFont.FreeTypeFont:
+    try:
+        return ImageFont.truetype(path, font_size, index=index)
+    except OSError as e:
+        raise FontNotFoundError(f'无法加载字体文件 {path}：{e}') from e
+
+
 def load_font(font_path, font_size, index: int = 0) -> ImageFont.FreeTypeFont:
     '''
-    加载字体，返回 PIL 字体对象。
+    加载字体，每次返回新的字体对象，不做缓存。
+    公开接口使用它：调用方拿到字体对象后可能修改它（例如可变字体的字重轴），不应影响后续渲染。
     :raises FontNotFoundError: 字体无法加载。
     '''
+    return _truetype(font_path, font_size, index)
+
+
+@lru_cache(maxsize=32)
+def _font_object(path: str, mtime_ns: int, file_size: int, font_size, index: int) -> ImageFont.FreeTypeFont:
+    return _truetype(path, font_size, index)
+
+
+def load_font_cached(font_path, font_size, index: int = 0) -> ImageFont.FreeTypeFont:
+    '''
+    供渲染过程内部使用：同一个 (字体文件, 字号, face) 在进程内只加载一次，之后复用同一个字体对象。
+    font_path 应已经过 resolve_font_path 或 check_font_coverage 校验。
+    缓存键包含文件的修改时间与大小，文件被替换后会重新加载。
+    :raises FontNotFoundError: 字体无法加载。
+    '''
+    path = os.fspath(font_path)
     try:
-        return ImageFont.truetype(font_path, font_size, index=index)
+        stat = os.stat(path)
     except OSError as e:
-        raise FontNotFoundError(f'无法加载字体文件 {font_path}：{e}') from e
+        raise FontNotFoundError(f'无法加载字体文件 {path}：{e}') from e
+    return _font_object(path, stat.st_mtime_ns, stat.st_size, font_size, index)
 
 
 def _u16(data: bytes, offset: int) -> int:
@@ -188,7 +213,7 @@ def check_font_coverage(texts_by_font: dict) -> None:
     bundled = bundled_font_path()
     for font_path, texts in texts_by_font.items():
         font_path = resolve_font_path(font_path)
-        load_font(font_path, 20)
+        load_font_cached(font_path, 20)
         mapped = codepoints(font_path)
         if mapped is None:
             continue
