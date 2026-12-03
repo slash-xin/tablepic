@@ -1,0 +1,27 @@
+tests/test_legacy_api.py
+  4ec2f74874e82c2b 8,69-72,74-75,243-247,254-255,260,262-263,275,277-279,300-301,305-306,318
+src/tablepic/validation.py
+  4ec2f74874e82c2b 30-35,48-65,90-95,162-180,183-185,192,195-208,221,272-273,275-276,286-292,308,319-322
+tests/test_validation.py
+  4ec2f74874e82c2b 3,68-82,100,102-110,235-289,306-324,335-369
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.1",
+  "base_commit_sha": "22f8bb89d2a5b16865d4c78d5271abcb6203605b",
+  "prompts": {
+    "4ec2f74874e82c2b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c61-c844-7741-8cfe-f96fe76c57bb",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 219,
+      "total_deletions": 33,
+      "accepted_lines": 213,
+      "overriden_lines": 4
+    }
+  }
+}
