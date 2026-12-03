@@ -1,0 +1,6 @@
+{
+  "python": "3.11",
+  "pillow": "12.3.0",
+  "system": "Darwin",
+  "machine": "arm64"
+}

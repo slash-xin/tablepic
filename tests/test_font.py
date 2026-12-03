@@ -14,6 +14,7 @@ from tablepic import font as font_module, main as main_module
 FONT_DIR = pathlib.Path(font_module.__file__).parent / 'fonts'
 MANIFEST = json.loads((FONT_DIR / 'manifest.json').read_text(encoding='utf-8'))
 TITLES = [{'content': '标题 Title', 'padding_b': 0}]
+LEGACY_TITLES = [{'content': '标题 Title'}]
 KOREAN = '서울'
 
 
@@ -52,7 +53,7 @@ def test_apis_render_without_font_path(api):
     if api == 'complex_table_pic':
         image = tp.complex_table_pic(2, 2, TITLES, {'content': ['区域', '指标', '华东', '1,200']})
     else:
-        image = tp.generate_table_pic(2, 2, TITLES, {'content': ['区域', '指标']}, {'content': [['华东', '1,200']]})
+        image = tp.generate_table_pic(2, 2, LEGACY_TITLES, {'content': ['区域', '指标']}, {'content': [['华东', '1,200']]})
     assert isinstance(image, Image.Image)
 
 
@@ -115,7 +116,7 @@ def test_missing_glyph_is_checked_for_every_part(part):
 
 def test_legacy_api_checks_missing_glyph_too():
     with pytest.raises(tp.MissingGlyphError):
-        tp.generate_table_pic(1, 1, [{'content': 't'}], {'content': [KOREAN]}, {'content': ['a']})
+        tp.generate_table_pic(2, 1, LEGACY_TITLES, {'content': [KOREAN]}, {'content': [['a']]})
 
 
 def test_whitespace_and_control_characters_are_not_checked():
@@ -164,7 +165,7 @@ def test_missing_or_unloadable_font_file_raises(tmp_path):
     with pytest.raises(tp.FontNotFoundError):
         tp.complex_table_pic(1, 1, TITLES, {'content': ['a']}, font_path='/no/such/font.ttf')
     with pytest.raises(tp.FontNotFoundError):
-        tp.generate_table_pic(1, 1, TITLES, {'content': ['a']}, {'content': ['b']}, font_path='/no/such/font.ttf')
+        tp.generate_table_pic(2, 1, LEGACY_TITLES, {'content': ['a']}, {'content': [['b']]}, font_path='/no/such/font.ttf')
     fake = tmp_path / 'fake.ttf'
     fake.write_bytes(b'not a font at all')
     with pytest.raises(tp.FontNotFoundError):
@@ -254,7 +255,7 @@ def _clear_render_caches():
 def _render_both(api, cells):
     if api == 'complex_table_pic':
         return tp.complex_table_pic(4, 4, TITLES, cells)
-    return tp.generate_table_pic(4, 4, TITLES, {'content': ['h1', 'h2', 'h3', 'h4']}, {'content': [['a', 'b', 'c', 'd']] * 3})
+    return tp.generate_table_pic(4, 4, LEGACY_TITLES, {'content': ['h1', 'h2', 'h3', 'h4']}, {'content': [['a', 'b', 'c', 'd']] * 3})
 
 
 @pytest.mark.parametrize('api', ['complex_table_pic', 'generate_table_pic'])
