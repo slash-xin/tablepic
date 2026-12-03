@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageColor, ImageDraw
 
 from tablepic import main
 
@@ -114,3 +114,68 @@ def test_icon_on_short_content_preserves_column_width():
                                        row_height_dict={0: 40})
 
     assert with_icon.width >= plain.width
+
+
+def __assert_grid_scan(image, points, cell_spans, line_width, padding):
+    '''逐像素核对整条扫描线，包括画布留白、两侧外框和格间线。'''
+    spans = [('white', padding), ('purple', line_width)]
+    for color, length in cell_spans:
+        spans.extend([(color, length), ('purple', line_width)])
+    spans.append(('white', padding))
+    expected = []
+    for color, length in spans:
+        expected.extend([ImageColor.getcolor(color, 'RGBA')] * length)
+    assert sample_pixels(image, points) == expected
+
+
+@pytest.mark.parametrize('line_width', [0, 1, 3])
+@pytest.mark.parametrize('padding', [0, 5])
+@pytest.mark.parametrize('merged', [False, True], ids=['plain', 'merged'])
+def test_grid_line_width(monkeypatch, line_width, padding, merged):
+    rectangles, _ = record_draw(monkeypatch)
+    cells = {
+        'content': [['A', 'B'], ['C', 'D']], 'font_size': 12,
+        'back_color': {'0-0': 'red', '0-1': 'green', '1-0': 'blue', '1-1': 'gold'},
+    }
+    image = main.complex_table_pic(
+        2, 2, [], cells, col_width_dict={0: 60, 1: 75}, row_height_dict={0: 42, 1: 50},
+        cell_merge_dict={'0-0': [0, 1]} if merged else {}, table_padding=padding,
+        table_line_width=line_width, table_line_color='purple', pic_bk_color='white',
+    )
+    # 两列共 135 像素，两行共 92 像素。无论是否合并，画布尺寸都沿用原布局。
+    assert image.size == (135 + 3 * line_width + 2 * padding, 92 + 3 * line_width + 2 * padding)
+    rect_by_color = {color: xy for xy, color in rectangles}
+    # 从格子左上角向内取一个像素，离开居中的文字。
+    top = [('red', 135 + line_width)] if merged else [('red', 60), ('green', 75)]
+    for spans in (top, [('blue', 60), ('gold', 75)]):
+        y = rect_by_color[spans[0][0]][1] + 1
+        __assert_grid_scan(image, ((x, y) for x in range(image.width)), spans, line_width, padding)
+    for upper, lower in [('red', 'blue'), ('red' if merged else 'green', 'gold')]:
+        x = rect_by_color[lower][0] + 1
+        __assert_grid_scan(image, ((x, y) for y in range(image.height)),
+                           [(upper, 42), (lower, 50)], line_width, padding)
+    if line_width == 0:
+        assert ImageColor.getcolor('purple', 'RGBA') not in {
+            color for count, color in image.getcolors(image.width * image.height)
+        }
+
+
+def test_zero_width_cell_preserves_next_cell(monkeypatch):
+    rectangles, texts = record_draw(monkeypatch)
+    cells = {'content': ['', 'B'], 'padding_h': 0, 'back_color': {0: 'red', 1: 'blue'}}
+    image = main.complex_table_pic(1, 2, [], cells, table_line_color='purple')
+
+    assert [color for xy, color in rectangles] == ['purple', 'blue']
+    (left, top, right, bottom), _ = rectangles[-1]
+    assert image.getpixel((left, top)) == ImageColor.getcolor('blue', 'RGBA')
+    [(x, y)] = [xy for xy, text in texts if text == 'B']
+    assert left <= x <= right and top <= y <= bottom
+
+
+def test_zero_width_table_skips_fills(monkeypatch):
+    rectangles, _ = record_draw(monkeypatch)
+    image = main.complex_table_pic(1, 1, [], {'content': [''], 'padding_h': 0},
+                                   table_line_width=0, table_padding=5, pic_bk_color='white')
+
+    assert not rectangles
+    assert image.getcolors() == [(image.width * image.height, ImageColor.getcolor('white', 'RGBA'))]

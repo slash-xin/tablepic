@@ -899,9 +899,10 @@ def __draw_table(draw:ImageDraw.Draw, image:Image, row_num:int, col_num:int, cel
             __cell_coord = f'{i}-{j}'
             if table_attribute_dict.get(__cell_coord) is None:
                 continue
-            __cell_rectange = rectangle_coord_list[__cell_idx]
+            left, top, right, bottom = rectangle_coord_list[__cell_idx]
             __content_coord = content_icon_coord_list[__cell_idx]['content']
-            draw.rectangle(__cell_rectange, fill=table_attribute_dict[__cell_coord]['back_color'])
+            if right > left and bottom > top:
+                draw.rectangle((left, top, right - 1, bottom - 1), fill=table_attribute_dict[__cell_coord]['back_color'])
             __cell_content = lam_get_centent(__cell_idx, i, j, table_attribute_dict['content_dim'])
             if len(__cell_content.split('\n')) == 1:
                 draw.text(__content_coord, __cell_content,
@@ -1025,7 +1026,9 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     # ----------------------------------------------------------------------------------------
     # 在整个图片的宽度下，计算整个表格输出位置坐标
     __table_x_pos = int((__pic_width - __table_size[0] - __table_padding_h*2)/2) + __table_padding_h
-    draw.rectangle((__table_x_pos, __y_pos, __table_x_pos+__table_size[0], __y_pos+__table_size[1]), fill=table_line_color)
+    if __table_size[0] > 0 and __table_size[1] > 0:
+        draw.rectangle((__table_x_pos, __y_pos, __table_x_pos + __table_size[0] - 1, __y_pos + __table_size[1] - 1),
+                       fill=table_line_color)
     # 单元格的开始坐标
     __x_pos = __table_x_pos + table_line_width
     __y_pos += table_line_width
