@@ -1,0 +1,25 @@
+src/tablepic/main.py
+  e00261cb4dbbd55c 29-32,42-63,168,173-177,179-180,362-364,371,380-382
+tests/test_legacy_api.py
+  e00261cb4dbbd55c 8,207-253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.0",
+  "base_commit_sha": "fb7f445adeb82c3b447e28218ed5ac722a7b0062",
+  "prompts": {
+    "e00261cb4dbbd55c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bb1-69c8-7c42-ba0c-f605de76d60a",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 89,
+      "total_deletions": 16,
+      "accepted_lines": 89,
+      "overriden_lines": 0
+    }
+  }
+}
