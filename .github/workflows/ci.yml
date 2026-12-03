@@ -20,7 +20,7 @@ env:
 jobs:
   lint:
     name: Lint (pyflakes, syntax errors)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -38,7 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Linux 固定到 24.04：ubuntu-latest 已切到 26.04，其上 setup-python 不再提供 Python 3.9
+        os: [ubuntu-24.04, macos-latest, windows-latest]
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
@@ -52,7 +53,7 @@ jobs:
 
   oldest-dependencies:
     name: pytest · oldest supported Pillow and numpy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -67,7 +68,7 @@ jobs:
 
   package:
     name: Build, check metadata, test the built artifacts
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
