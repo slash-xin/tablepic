@@ -160,11 +160,17 @@ def test_compact_row_measures_physical_column_and_font(monkeypatch):
     assert data_rect[3] - data_rect[1] == height + 20
 
 
-def test_merged_size_distributes_shortfall_after_internal_gap(monkeypatch):
+@pytest.mark.parametrize('section', ['data', 'header'])
+def test_merged_size_distributes_shortfall_after_internal_gap(monkeypatch, section):
     rectangles, _ = record_draw(monkeypatch)
-    data = {'content': [['WWW', 'I'], ['I'], ['I', 'M', 'I']], 'font_size': {'0-0': 140, '1-2': 32}}
+    if section == 'header':
+        header = {'content': ['WWW', 'I', 'I'], 'font_size': {0: 140, 1: 20, 2: 32}}
+        data = {'content': [['I', 'M', 'I']]}
+    else:
+        header = {'content': []}
+        data = {'content': [['WWW', 'I'], ['I'], ['I', 'M', 'I']], 'font_size': {'0-0': 140, '1-2': 32}}
     with no_warnings():
-        main.generate_table_pic(3, 3, [], {'content': []}, data, cell_merge_dict={'0-0': [1, 1]},
+        main.generate_table_pic(3, 3, [], header, data, cell_merge_dict={'0-0': [1, 1]},
                                 cell_width=1, cell_height=1)
 
     def measure(label, size):
@@ -251,3 +257,48 @@ def test_multiline_data_size_adds_padding_once(monkeypatch):
     (x0, y0, x1, y1), _ = rectangles[1]
     assert x1 - x0 == right - left + 20
     assert y1 - y0 == bottom - top + 20
+
+
+@pytest.mark.parametrize('content', ['jWide header', 'row\nmerged'], ids=['single-line', 'multiline'])
+def test_header_grows_to_fit_text_and_contains_ink(monkeypatch, content):
+    rectangles, _ = record_draw(monkeypatch)
+    header = {'content': ['', content], 'font_size': {1: 36}, 'bk_color': 'white'}
+    # 数据文字与背景同色，整张图中可见的墨迹只来自待测表头。
+    with no_warnings():
+        image = main.generate_table_pic(
+            2, 2, [], header, {'content': [['x', 'x']], 'fore_color': 'white'},
+            cell_width=1, cell_height=1, pic_bk_color='white', table_line_color='white',
+        )
+    font = main.get_font(font_size=36)
+    if '\n' in content:
+        l, t, r, b = ImageDraw.Draw(Image.new('L', (1, 1))).multiline_textbbox(
+            (0, 0), content, font=font, spacing=4, align='left',
+        )
+        width, height = r - l, b - t
+    else:
+        width, height = font.getbbox(content)[2:]
+    (x0, y0, x1, y1), _ = rectangles[2]
+    assert (x1 - x0, y1 - y0) == (width + 20, height + 20)
+    left, top, right, bottom = ImageOps.invert(image.convert('L')).getbbox()
+    assert x0 <= left < right <= x1 and y0 <= top < bottom <= y1
+
+
+def test_header_size_overrides_warn_only_below_required_dimensions(monkeypatch):
+    rectangles, _ = record_draw(monkeypatch)
+    content = 'Header'
+    right, bottom = main.get_font(font_size=30).getbbox(content)[2:]
+    width, height = right + 20, bottom + 20
+
+    def render(w, h):
+        main.generate_table_pic(1, 1, [], {'content': [content]}, {'content': []},
+                                col_width_dict={0: w}, row_height_dict={0: h})
+        (x0, y0, x1, y1), _ = rectangles[-1]
+        assert (x1 - x0, y1 - y0) == (w, h)
+
+    with no_warnings():
+        render(width, height)
+    with pytest.warns(TablePicWarning) as caught:
+        render(width - 1, height - 1)
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    assert '列宽' in message and '行高' in message

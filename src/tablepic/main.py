@@ -11,6 +11,8 @@ import os
 import math
 import functools
 import warnings
+from itertools import chain
+
 import numpy as np
 from PIL import Image, ImageFont, ImageDraw
 
@@ -164,11 +166,10 @@ def __get_data_info(data_dict:dict, key:str, i, j, v_default, v_type):
     return result
 
 
-def __calculate_data_cell_width_height(data_texts, data_dict, font_path, anchors, header_row):
-    """记录每个数据格所占的物理行列及含内边距的文字尺寸。"""
+def __calculate_cell_width_height(cells, font_path, anchors):
+    """记录可见表头格和数据格所占的物理行列及含内边距的文字尺寸。"""
     widths, heights = [], []
-    for (i, j), content in data_texts.items():
-        font_size = __get_data_info(data_dict, 'font_size', i - header_row, j, 20, int)
+    for (i, j), content, font_size in cells:
         font = load_font_cached(font_path, font_size)
         block = __legacy_text_block(font, content)
         if block is None:
@@ -283,19 +284,26 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     title_list, footnote_list = normalized['title_list'], normalized['footnote_list']
     header_dict, data_dict = normalized['header_dict'], normalized['data_dict']
     header_row = layout['header_row']
-    data_texts = {}
+    __default_header_font_size = 30
+    __default_data_font_size = 20
+    header_sizes = header_dict.get('font_size', __default_header_font_size)
+    header_cells = []
+    for idx, (coord, content) in enumerate(zip(layout['header_cells'], header_dict['content'])):
+        font_size = header_sizes.get(idx, __default_header_font_size) if isinstance(header_sizes, dict) else header_sizes
+        header_cells.append((coord, content, font_size))
+    data_cells = []
     for i, coords in layout['data_cells'].items():
         row = data_dict['content'][i - header_row]
         full_width = len(row) == col_num
         for index, coord in enumerate(coords):
-            data_texts[coord] = row[coord[1] if full_width else index]
+            content = row[coord[1] if full_width else index]
+            font_size = __get_data_info(data_dict, 'font_size', i - header_row, coord[1], __default_data_font_size, int)
+            data_cells.append((coord, content, font_size))
     check_font_coverage({font_path: [item['content'] for item in title_list] + [item['content'] for item in footnote_list]
-                                        + list(header_dict['content']) + list(data_texts.values())})
+                                    + [content for _, content, _ in chain(header_cells, data_cells)]})
     # Define default values
     __default_title_font_size = 40
     __default_footnote_font_size = 30
-    __default_header_font_size = 30
-    __default_data_font_size = 20
     __default_title_height = 80
     __default_footnote_height = 60
     __default_header_bk_color = '#CCD6EB'
@@ -306,8 +314,8 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
 
     # Calculate the width for each column and the height for each row
     margin = 3
-    measured_widths, measured_heights = __calculate_data_cell_width_height(
-        data_texts, data_dict, font_path, layout['anchors'], header_row,
+    measured_widths, measured_heights = __calculate_cell_width_height(
+        chain(header_cells, data_cells), font_path, layout['anchors'],
     )
     calc_col_width_dict = __legacy_sizes(measured_widths, cell_width, col_width_dict, '列宽', issues, margin)
     calc_row_height_dict = __legacy_sizes(measured_heights, cell_height, row_height_dict, '行高', issues, margin)
@@ -354,11 +362,9 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         draw.text(title_coord, title['content'], font=title_font, fill=title['color'])
 
     # Draw Header
-    for idx, (coord, header_content) in enumerate(zip(layout['header_cells'], header_dict['content'])):
+    for idx, (coord, header_content, font_size) in enumerate(header_cells):
         header_rec_pos = rect_of[coord]
-        header_font = load_font_cached(font_path, header_dict.get('font_size', __default_header_font_size)) \
-            if type(header_dict.get('font_size', __default_header_font_size)) == int \
-            else load_font_cached(font_path, header_dict['font_size'].get(idx, __default_header_font_size))
+        header_font = load_font_cached(font_path, font_size)
         header_align = header_dict.get('align', 'center')
         if isinstance(header_align, dict):
             header_align = header_align.get(idx, 'center')
@@ -371,12 +377,12 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         __draw_legacy_cell_text(draw, header_rec_pos, header_content, header_font, header_align, header_fore_color)
 
     # Draw Data
-    for (i, j), data_content in data_texts.items():
+    for (i, j), data_content, font_size in data_cells:
         data_row = i - header_row
         data_rec_coord = rect_of[i, j]
         data_rec_bk_color = __get_data_info(data_dict, 'bk_color', data_row, j, color_white, str)
         draw.rectangle(data_rec_coord, fill=data_rec_bk_color)
-        data_font = load_font_cached(font_path, __get_data_info(data_dict, 'font_size', data_row, j, __default_data_font_size, int))
+        data_font = load_font_cached(font_path, font_size)
         data_align = __get_data_info(data_dict, 'align', data_row, j, 'center', str)
         data_fore_color = __get_data_info(data_dict, 'fore_color', data_row, j, color_black, str)
         __draw_legacy_cell_text(draw, data_rec_coord, data_content, data_font, data_align, data_fore_color)
