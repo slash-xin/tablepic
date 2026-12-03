@@ -9,6 +9,7 @@ Description: file content
 
 from .font import FontError, FontNotFoundError, MissingGlyphError
 from .main import generate_table_pic, combine_multiple_pic, complex_table_pic
+from .validation import TablePicWarning
 
 __all__ = ['generate_table_pic', 'combine_multiple_pic', 'complex_table_pic',
-           'FontError', 'FontNotFoundError', 'MissingGlyphError']
+           'FontError', 'FontNotFoundError', 'MissingGlyphError', 'TablePicWarning']

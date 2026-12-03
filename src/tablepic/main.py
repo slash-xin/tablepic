@@ -10,10 +10,13 @@ History:
 import os
 import math
 import functools
+import warnings
 import numpy as np
 from PIL import Image, ImageFont, ImageDraw
 
 from .font import FontError, FontNotFoundError, MissingGlyphError, check_font_coverage, load_font, load_font_cached, resolve_font_path  # noqa: F401  异常类在此重新导出
+from .validation import (TablePicWarning, WarningCollector, cell_keys, resolve_merges,
+                         validate_complex_table_pic, validate_generate_table_pic)
 
 
 def get_content_pos(rec_pos:list, content:str, font:ImageFont.FreeTypeFont, align:str='center'):
@@ -64,6 +67,11 @@ def generate_table_rec_coord(row_num:int, col_num:int, start_pos:list, margin:in
         by merging 1 row downward and 0 columns to the right (i.e., not merging columns);
         The cell at coordinate [0,1] needs to be merged, by merging 0 rows downward and 1 column to the right.
     """
+    anchors, _ = resolve_merges(row_num, col_num, cell_merge_dict, allow_sequential_index=False)
+    return __legacy_rec_coords(anchors, start_pos, margin, cell_width, cell_height, col_width_dict, row_height_dict)
+
+
+def __legacy_rec_coords(anchors, start_pos, margin, cell_width, cell_height, col_width_dict, row_height_dict):
     def get_combined_size(index:int, combine_cnt:int, size:int, size_dict:dict, margin:int):
         combine_size = sum(size_dict.get(idx, size) for idx in range(index, index + combine_cnt + 1)) + margin * combine_cnt
         return combine_size if combine_cnt > 0 else size_dict.get(index, size)
@@ -73,28 +81,15 @@ def generate_table_rec_coord(row_num:int, col_num:int, start_pos:list, margin:in
         return total_size if index else 0
 
     rec_pos_list = []
-    skip_pos_key = []
     max_x, max_y = 0, 0
-    for i in range(row_num):
-        for j in range(col_num):
-            pos_key = '{}-{}'.format(i, j)
-            if pos_key in skip_pos_key:
-                continue
-            x0 = start_pos[0] + get_start_size(j, cell_width, margin, col_width_dict)
-            y0 = start_pos[1] + get_start_size(i, cell_height, margin, row_height_dict)
-            row_combine, col_combine = cell_merge_dict.get(pos_key, [0,0])
-            x1 = x0 + get_combined_size(j, col_combine, cell_width, col_width_dict, margin)
-            y1 = y0 + get_combined_size(i, row_combine, cell_height, row_height_dict, margin)
-            max_x = max(max_x, x1)
-            max_y = max(max_y, y1)
-            rec_pos_list.append([x0, y0, x1, y1])
-            for t_i in range(row_combine):
-                skip_pos_key.append('{}-{}'.format(i+t_i+1, j))
-            for t_j in range(col_combine):
-                skip_pos_key.append('{}-{}'.format(i, j+t_j+1))
-            for t_i in range(row_combine):
-                for t_j in range(col_combine):
-                    skip_pos_key.append('{}-{}'.format(i+t_i+1, j+t_j+1))
+    for (i, j), (row_combine, col_combine) in anchors.items():
+        x0 = start_pos[0] + get_start_size(j, cell_width, margin, col_width_dict)
+        y0 = start_pos[1] + get_start_size(i, cell_height, margin, row_height_dict)
+        x1 = x0 + get_combined_size(j, col_combine, cell_width, col_width_dict, margin)
+        y1 = y0 + get_combined_size(i, row_combine, cell_height, row_height_dict, margin)
+        max_x = max(max_x, x1)
+        max_y = max(max_y, y1)
+        rec_pos_list.append([x0, y0, x1, y1])
     table_pos = [start_pos[0]-margin, start_pos[1]-margin, max_x+margin, max_y+margin]
     return rec_pos_list, table_pos
 
@@ -132,7 +127,7 @@ def __get_data_info(data_dict:dict, key:str, i, j, v_default, v_type):
     return result
 
 
-def __calculate_data_cell_width_height(row_num:int, data_dict:dict, font_path:str, cell_width:int, cell_height:int):
+def __calculate_data_cell_width_height(row_num:int, data_dict:dict, font_path:str):
     col_width_dict = {}
     row_height_dict = {}
     header_row = row_num - len(data_dict['content'])
@@ -144,9 +139,18 @@ def __calculate_data_cell_width_height(row_num:int, data_dict:dict, font_path:st
                 w, h = data_font.getbbox(item)[2:]
                 c_w = max(c_w, w) + 20
             c_h = h * len(data_content.split('\n')) + 20
-            row_height_dict[i + header_row] = max(row_height_dict.get(i + header_row, cell_height), c_h)
-            col_width_dict[j] = max(col_width_dict.get(j, cell_width), c_w)
+            row_height_dict[i + header_row] = max(row_height_dict.get(i + header_row, 0), c_h)
+            col_width_dict[j] = max(col_width_dict.get(j, 0), c_w)
     return col_width_dict, row_height_dict
+
+
+def __legacy_sizes(measured, default, overrides, label, issues):
+    sizes = {idx: max(default, size) for idx, size in measured.items()}
+    for idx, size in overrides.items():
+        if idx in measured and size < measured[idx]:
+            issues.add('尺寸不足', f'{label}[{idx}] = {size} 小于内容所需的 {measured[idx]}，采用用户设置')
+        sizes[idx] = size
+    return sizes
 
 
 def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:dict, data_dict:dict, img_path:str=None, footnote_list:list=[],
@@ -212,8 +216,14 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     """
     # Resolve the font file (None -> bundled font) and make sure it covers every character before drawing anything
     font_path = resolve_font_path(font_path)
+    issues = WarningCollector()
+    normalized = {}
+    layout = validate_generate_table_pic(row_num, col_num, title_list, header_dict, data_dict, footnote_list,
+                                         cell_merge_dict, collector=issues, normalized=normalized)
+    title_list, footnote_list = normalized['title_list'], normalized['footnote_list']
+    header_dict, data_dict = normalized['header_dict'], normalized['data_dict']
     check_font_coverage({font_path: [item['content'] for item in title_list] + [item['content'] for item in footnote_list]
-                                        + list(header_dict.get('content', [])) + [cell for row in data_dict.get('content', []) for cell in row]})
+                                        + list(header_dict['content']) + [cell for row in data_dict['content'] for cell in row]})
     # Define default values
     __default_title_font_size = 40
     __default_footnote_font_size = 30
@@ -228,9 +238,11 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     __default_footnote_align = 'right'
 
     # Calculate the width for each column and the height for each row
-    calc_col_width_dict, calc_row_height_dict = __calculate_data_cell_width_height(row_num, data_dict, font_path, cell_width, cell_height)
-    calc_col_width_dict.update(col_width_dict)
-    calc_row_height_dict.update(row_height_dict)
+    measured_widths, measured_heights = __calculate_data_cell_width_height(row_num, data_dict, font_path)
+    calc_col_width_dict = __legacy_sizes(measured_widths, cell_width, col_width_dict, '列宽', issues)
+    calc_row_height_dict = __legacy_sizes(measured_heights, cell_height, row_height_dict, '行高', issues)
+    if issues:
+        warnings.warn(issues.message(), TablePicWarning, stacklevel=2)
 
     color_white = '#FFFFFF'
     color_black = '#000000'
@@ -240,8 +252,8 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     total_title_height = sum([title['height'] for title in title_list])
     total_footnote_height = sum([footnote['height'] for footnote in footnote_list])
     max_title_footnote_width = __get_max_width_title_footnote(title_list, footnote_list, font_path)
-    cell_pos_list, table_pos = generate_table_rec_coord(row_num, col_num, start_pos=[table_margin, total_title_height], cell_width=cell_width, cell_height=cell_height,
-                                                     col_width_dict=calc_col_width_dict, row_height_dict=calc_row_height_dict, cell_merge_dict=cell_merge_dict,)
+    cell_pos_list, table_pos = __legacy_rec_coords(layout['anchors'], [table_margin, total_title_height], 3,
+                                                  cell_width, cell_height, calc_col_width_dict, calc_row_height_dict)
 
     # if the title is longer the table, need to adjust the table pos.
     if table_pos[2] < max_title_footnote_width:
@@ -654,25 +666,6 @@ def __draw_title_footnote(draw:ImageDraw, content_coord_list:list, title_footnot
         draw.text(content_coord_list[idx], title['content'], fill=attribute_dict[idx]['color'],
             font=load_font_cached(attribute_dict[idx]['font_path'], attribute_dict[idx]['font_size']))
 
-def __get_same_idx(i:int, j:int, row_num:int, col_num:int, type:str) -> list:
-    """
-    获取行、列、单元格相同表示方法的索引（正向、逆向）
-    :param i: 行索引
-    :param j: 列索引
-    :param row_num: 行数
-    :param col_num: 列数
-    :param type: 表示方法，取值为['row', 'col', 'cell']
-    :return: list, 相同索引的表示方法列表
-    """
-    if type == 'row':
-        return [f'r{i}', f'r{i-row_num}']
-    elif type == 'col':
-        return [f'c{j}', f'c{j-col_num}']
-    else:
-        __row_idx = [i, i - row_num]
-        __col_idx = [j, j - col_num]
-        return [f'{i},{j}' for i in __row_idx for j in __col_idx]
-
 def __coalesce_list(lst):
     """
     获取列表中的第一个非空元素
@@ -684,7 +677,7 @@ def __coalesce_list(lst):
             return item
     return None
 
-def __process_table_attribute(font_path:str, row_num:int, col_num:int, cell_dict:dict, cell_merge_dict:dict, default_config:dict) -> dict:
+def __process_table_attribute(font_path:str, row_num:int, col_num:int, cell_dict:dict, layout:dict, default_config:dict) -> dict:
     """
     处理表格单元格的属性。包括两部分：针对表格整体的属性，以及可以按单元格、列、行单独设置的属性的个性化设置属性。
     整体属性包括：
@@ -703,6 +696,7 @@ def __process_table_attribute(font_path:str, row_num:int, col_num:int, cell_dict
     :param row_num: 表格行数
     :param col_num: 表格列数
     :param cell_dict: 单元格内容格式字典
+    :param layout: 校验得到的可见锚点、跨度和被覆盖位置
     :param default_config: 默认配置字典
     :return: table_attribute_dict, 表格属性以属性名为key返回属性值，个性化属性，以单元格坐标为key返回属性字典。
     """
@@ -711,92 +705,68 @@ def __process_table_attribute(font_path:str, row_num:int, col_num:int, cell_dict
         'newline_margin_rate': cell_dict.get('newline_margin_rate', default_config['newline_margin_rate']),
         'padding_h': cell_dict.get('padding_h', default_config['cell_padding_h']),
         'padding_v': cell_dict.get('padding_v', default_config['cell_padding_v']),
-        'content_dim': 2 if isinstance(cell_dict['content'][0], list) else 1,
-        'cell_merge_dict': {},
+        'cell_merge_dict': layout['anchors'],
+        'skip_coord_list': layout['covered'],
     }
-    lam_dict_multi_key_attr = lambda dct, k_lst: __coalesce_list([dct.get(k) for k in k_lst]) if isinstance(dct, dict) else None
-    lam_attr_type = lambda v, v_type: v if isinstance(v, v_type) else None
-    __cell_idx = 0
-    __skip_coord_list = []
-    # 属性列表，构成：属性名、类型、默认值、从参数获取到的属性值
-    __attribute_list = [
-        ['font_path', str, font_path, cell_dict.get('font_path')],
-        ['font_size', int, default_config['cell_font_size'], cell_dict.get('font_size')],
-        ['back_color', str, default_config['back_color'], cell_dict.get('back_color')],
-        ['fore_color', str, default_config['fore_color'], cell_dict.get('fore_color')],
-        ['align_h', str, default_config['cell_align'], cell_dict.get('align_h')],
-        ['align_v', str, default_config['cell_align'], cell_dict.get('align_v')],
-        ['icon_config', str, None, cell_dict.get('icon_config')]
-    ]
-    for i in range(row_num):
-        # 从参数值按行获取属性
-        __row_attr_list = [lam_dict_multi_key_attr(attribute[3], __get_same_idx(i, 0, row_num, col_num, 'row')) for attribute in __attribute_list]
-        for j in range(col_num):
-            __cell_coord = f'{i}-{j}'
-            # 如果当前单元格是被合并的，则跳过
-            if __cell_coord in __skip_coord_list:
-                continue
-            # 从参数值按列获取属性
-            __col_attribute_list = [lam_dict_multi_key_attr(attribute[3], __get_same_idx(i, j, row_num, col_num, 'col')) for attribute in __attribute_list]
-            # 单元格的索引列表，不同表示方法的索引集合
-            __cell_idx_list = [__cell_idx, __cell_coord] + __get_same_idx(i, j, row_num, col_num, 'cell')
-            # 从参数值按索引顺序获取字体属性(可以按照content的顺序索引，也可以按照单元格的坐标索引)
-            __cell_attribute_list = [lam_dict_multi_key_attr(attribute[3], __cell_idx_list) for attribute in __attribute_list]
-            # 计算单元格最终的属性，按照：单元格、列、行、表格、默认的顺序依次获取
-            table_attribute_dict[__cell_coord] = dict([[__attr_name, __coalesce_list([__cell_v, __col_v, __row_v, lam_attr_type(__attr_obj, __attr_type), __attr_default])]
-                for (__attr_name, __attr_type, __attr_default, __attr_obj), __cell_v, __col_v, __row_v in
-                    zip(__attribute_list, __cell_attribute_list, __col_attribute_list, __row_attr_list)
-            ])
-            # 记录单元格的文本内容，供渲染前的缺字检查使用
-            table_attribute_dict[__cell_coord]['content'] = cell_dict['content'][i][j] if table_attribute_dict['content_dim'] == 2 else cell_dict['content'][__cell_idx]
-            # 额外处理图标属性：有图标属性的单元格全部默认右对齐
-            table_attribute_dict[__cell_coord]['align_h'] = 'right' if table_attribute_dict[__cell_coord]['icon_config'] else table_attribute_dict[__cell_coord]['align_h']
+    content = cell_dict['content']
+    is_grid = isinstance(content[0], list)
+    defaults = {
+        'font_path': font_path, 'font_size': default_config['cell_font_size'],
+        'back_color': default_config['back_color'], 'fore_color': default_config['fore_color'],
+        'align_h': default_config['cell_align'], 'align_v': default_config['cell_align'],
+        'icon_config': None,
+    }
+    overrides = {}
+    for name in defaults:
+        value = cell_dict.get(name)
+        if isinstance(value, dict):
+            overrides[name] = value
+        elif value is not None:
+            defaults[name] = value
 
-            # 处理合并单元格
-            __row_combine, __col_combine = lam_dict_multi_key_attr(cell_merge_dict, __cell_idx_list) or [0, 0]
-            # 向下合并行，下方单元格跳过
-            __skip_coord_list.extend(f'{i+t}-{j}' for t in range(1, __row_combine+1))
-            # 向右合并列，右侧单元格跳过
-            __skip_coord_list.extend(f'{i}-{j+t}' for t in range(1, __col_combine+1))
-            # 纵向、横向都有合并，跳过导致被合并的单元格
-            __skip_coord_list.extend(f'{i+t_i}-{j+t_j}' for t_i in range(1, __row_combine+1) for t_j in range(1, __col_combine+1))
-            # 单元格内容自增
-            __cell_idx += 1
-            # 将合并单元格的信息保存到属性字典中
-            table_attribute_dict['cell_merge_dict'][__cell_coord] = [__row_combine, __col_combine]
-    # 将跳过的单元格坐标保存到属性字典中
-    table_attribute_dict['skip_coord_list'] = __skip_coord_list
+    for index, (i, j) in enumerate(layout['visible_order']):
+        attributes = defaults.copy()
+        if overrides:
+            # 同一属性按单元格、列、行的优先级覆盖全表默认值，None 表示继承。
+            keys = cell_keys(i, j, row_num, col_num, index)
+            keys.extend((f'c{j}', f'c{j-col_num}', f'r{i}', f'r{i-row_num}'))
+            for name, mapping in overrides.items():
+                for key in keys:
+                    value = mapping.get(key)
+                    if value is not None:
+                        attributes[name] = value
+                        break
+        attributes['content'] = content[i][j] if is_grid else content[index]
+        if attributes['icon_config']:
+            attributes['align_h'] = 'right'
+        table_attribute_dict[f'{i}-{j}'] = attributes
     return table_attribute_dict
 
 
 
-def __get_table_size(row_num:int, col_num:int, cell_dict:dict, col_width_dict:dict, row_height_dict:dict, table_attribute_dict:dict) -> list:
+def __get_table_size(row_num:int, col_num:int, col_width_dict:dict, row_height_dict:dict, table_attribute_dict:dict, issues) -> list:
     """
     计算表格的大小
     :param row_num: 表格行数
     :param col_num: 表格列数
-    :param cell_dict: 单元格内容格式字典
     :param col_width_dict: 用户自定义列宽字典
     :param row_height_dict: 用户自定义行高字典
     :param table_attribute_dict: 单元格属性字典
     :return: final_content_size_dict, final_row_height_dict, final_col_width_dict,
         前者为每个单元格的大小，后者为每一行的高度、每一列的宽度
     """
-    __cell_idx = 0
-    lam_get_centent = lambda idx, i, j, dim: cell_dict['content'][idx] if dim==1 else cell_dict['content'][i][j]
     final_content_size_dict, final_row_height_dict, final_col_width_dict = {}, dict([i, 0] for i in range(row_num)), dict([i, 0] for i in range(col_num))
     for i in range(row_num):
         for j in range(col_num):
             __cell_coord = f'{i}-{j}'
             # 如果当前单元格是被合并的，则跳过
-            if __cell_coord in table_attribute_dict['skip_coord_list']:
+            if (i, j) in table_attribute_dict['skip_coord_list']:
                 continue
 
             # 计算内容的大小
             __curr_size = __get_content_size(
                 load_font_cached(table_attribute_dict[__cell_coord]['font_path'], table_attribute_dict[__cell_coord]['font_size']),
-                # cell_dict['content'][__cell_idx]
-                lam_get_centent(__cell_idx, i, j, table_attribute_dict['content_dim']),
+                table_attribute_dict[__cell_coord]['content'],
             )
             __curr_width_height = __get_cell_content_width_height(__curr_size,
                 table_attribute_dict['newline_margin_rate'], table_attribute_dict['padding_h'],
@@ -804,7 +774,7 @@ def __get_table_size(row_num:int, col_num:int, cell_dict:dict, col_width_dict:di
             final_content_size_dict[__cell_coord] = __curr_size
 
             # 处理合并单元格
-            __row_combine, __col_combine = table_attribute_dict['cell_merge_dict'][__cell_coord]
+            __row_combine, __col_combine = table_attribute_dict['cell_merge_dict'][i, j]
             # 计算每一行的最大高度、列的最大宽度，按照以下规则
             # 1. 没有合并的单元格参与行、列的最大高度、宽度计算
             # 2. 仅有按行合并的单元格，参与列最大宽度计算
@@ -818,18 +788,14 @@ def __get_table_size(row_num:int, col_num:int, cell_dict:dict, col_width_dict:di
             elif __row_combine == 0 and __col_combine > 0:
                 final_row_height_dict[i] = max(final_row_height_dict[i], __curr_width_height[1]) # 行的高度
 
-            # 单元格内容自增
-            __cell_idx += 1
-
     # 考虑合并单元格的内容对行、列的大小影响。
     # 例如：0,1列有合并，则判断合并后的内容宽度是否小于0,1列的总宽度；若0,1列总宽度不满足，则0,1列都增加宽度。
-    for __cell_coord, (__row_combine, __col_combine) in table_attribute_dict['cell_merge_dict'].items():
+    for (i, j), (__row_combine, __col_combine) in table_attribute_dict['cell_merge_dict'].items():
         # 合并单元格内容的宽度和高度
-        __w, __h = __get_cell_content_width_height(final_content_size_dict[__cell_coord],
+        __w, __h = __get_cell_content_width_height(final_content_size_dict[f'{i}-{j}'],
                                                    table_attribute_dict['newline_margin_rate'],
                                                    table_attribute_dict['padding_h'],
                                                    table_attribute_dict['padding_v'])
-        i, j = map(int, __cell_coord.split('-'))
         # 合并行处理
         if __row_combine > 0:
             __combine_cell_height = sum(final_row_height_dict[i+t] for t in range(__row_combine +1 ))
@@ -851,13 +817,13 @@ def __get_table_size(row_num:int, col_num:int, cell_dict:dict, col_width_dict:di
     for __row, __height in row_height_dict.items():
         if __height > final_row_height_dict[__row]:
             final_row_height_dict[__row] = __height
-        else:
-            print(f'警告：用户自定义的行高【{__row} = {__height}】不满足内容的大小，忽略设置。')
+        elif __height < final_row_height_dict[__row]:
+            issues.add('尺寸不足', f'row_height_dict[{__row}] 行高为 {__height}，已采用所需行高 {final_row_height_dict[__row]}')
     for __col, __width in col_width_dict.items():
         if __width > final_col_width_dict[__col]:
             final_col_width_dict[__col] = __width
-        else:
-            print(f'警告：用户自定义的列宽【{__col} = {__width}】不满足内容的大小，忽略设置。')
+        elif __width < final_col_width_dict[__col]:
+            issues.add('尺寸不足', f'col_width_dict[{__col}] 列宽为 {__width}，已采用所需列宽 {final_col_width_dict[__col]}')
     return final_content_size_dict, final_row_height_dict, final_col_width_dict
 
 def __get_table_cell_coord(start_x_pos:int, start_y_pos:int, row_num:int, col_num:int, content_size_dict:dict, row_height_dict:dict, col_width_dict:dict, table_attribute_dict:dict,  line_width:int):
@@ -878,7 +844,7 @@ def __get_table_cell_coord(start_x_pos:int, start_y_pos:int, row_num:int, col_nu
             # 单元格矩形框的坐标
             __cell_rectange = [__x_pos, __y_pos, __x_pos + col_width_dict[j], __y_pos + row_height_dict[i]]
             # 获取合并单元格信息，若有合并单元格，调整宽度和高度
-            __combine_row, __combine_col = table_attribute_dict['cell_merge_dict'][__cell_coord]
+            __combine_row, __combine_col = table_attribute_dict['cell_merge_dict'][i, j]
             for idx in range(1, __combine_row+1):
                 __cell_rectange[3] += row_height_dict[i+idx] + line_width
             for idx in range(1, __combine_col+1):
@@ -891,9 +857,8 @@ def __get_table_cell_coord(start_x_pos:int, start_y_pos:int, row_num:int, col_nu
             cell_retangle_list.append(__cell_rectange)
     return cell_retangle_list, content_icon_coord_list
 
-def __draw_table(draw:ImageDraw.Draw, image:Image, row_num:int, col_num:int, cell_dict:dict, rectangle_coord_list:list, content_icon_coord_list:list, table_attribute_dict:dict):
+def __draw_table(draw:ImageDraw.Draw, image:Image, row_num:int, col_num:int, rectangle_coord_list:list, content_icon_coord_list:list, table_attribute_dict:dict):
     __cell_idx = 0
-    lam_get_centent = lambda idx, i, j, dim: cell_dict['content'][idx] if dim==1 else cell_dict['content'][i][j]
     for i in range(row_num):
         for j in range(col_num):
             __cell_coord = f'{i}-{j}'
@@ -903,7 +868,7 @@ def __draw_table(draw:ImageDraw.Draw, image:Image, row_num:int, col_num:int, cel
             __content_coord = content_icon_coord_list[__cell_idx]['content']
             if right > left and bottom > top:
                 draw.rectangle((left, top, right - 1, bottom - 1), fill=table_attribute_dict[__cell_coord]['back_color'])
-            __cell_content = lam_get_centent(__cell_idx, i, j, table_attribute_dict['content_dim'])
+            __cell_content = table_attribute_dict[__cell_coord]['content']
             if len(__cell_content.split('\n')) == 1:
                 draw.text(__content_coord, __cell_content,
                         font=load_font_cached(table_attribute_dict[__cell_coord]['font_path'], table_attribute_dict[__cell_coord]['font_size']),
@@ -978,12 +943,17 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     """
     # 解析字体文件（None 表示内置字体）
     font_path = resolve_font_path(font_path)
+    issues = WarningCollector()
+    normalized = {}
+    layout = validate_complex_table_pic(row_num, col_num, title_list, cell_dict, footnote_list,
+                                        cell_merge_dict, collector=issues, normalized=normalized)
+    title_list, cell_dict, footnote_list = normalized['title_list'], normalized['cell_dict'], normalized['footnote_list']
     # Default configuration value
     __default_config = __get_default_config()
     # 处理标题、脚注、表格/单元格的属性
     __title_attribute_dict = __process_title_attribute(font_path, title_list, __default_config)
     __footnote_attribute_dict = __process_footnote_attribute(font_path, footnote_list, __default_config)
-    __table_attribute_dict = __process_table_attribute(font_path, row_num, col_num, cell_dict, cell_merge_dict, __default_config)
+    __table_attribute_dict = __process_table_attribute(font_path, row_num, col_num, cell_dict, layout, __default_config)
     # 校验用到的字体文件，并检查是否覆盖全部待渲染的字符（缺字时抛出 MissingGlyphError）
     check_font_coverage(__collect_font_texts(title_list, __title_attribute_dict, footnote_list, __footnote_attribute_dict, __table_attribute_dict))
     # 计算标题的大小
@@ -991,7 +961,9 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     # 计算脚注的大小
     __footnote_content_size, __footnote_rectangle_size = __get_title_footnote_size(footnote_list, __footnote_attribute_dict)
     # 计算表格单元格以及行、列的宽度和高度
-    __cell_content_size_dict, __row_height_dict, __col_width_dict = __get_table_size(row_num, col_num, cell_dict, col_width_dict, row_height_dict, __table_attribute_dict)
+    __cell_content_size_dict, __row_height_dict, __col_width_dict = __get_table_size(row_num, col_num, col_width_dict, row_height_dict, __table_attribute_dict, issues)
+    if issues:
+        warnings.warn(issues.message(), TablePicWarning, stacklevel=2)
     # 图标大小取最小行高减 20，至少为 1 像素。
     __table_attribute_dict['icon_size'] = max(1, min(__row_height_dict.values()) - 20)
 
@@ -1035,7 +1007,7 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     # 计算每个单元格矩形框的坐标，以及文本内容的坐标
     __cell_rectangle_coord_list, __cell_content_icon_coord_list = __get_table_cell_coord(__x_pos, __y_pos, row_num, col_num, __cell_content_size_dict, __row_height_dict, __col_width_dict , __table_attribute_dict, table_line_width)
     # 绘制单元格以及文本内容
-    __draw_table(draw, image, row_num, col_num, cell_dict, __cell_rectangle_coord_list, __cell_content_icon_coord_list, __table_attribute_dict)
+    __draw_table(draw, image, row_num, col_num, __cell_rectangle_coord_list, __cell_content_icon_coord_list, __table_attribute_dict)
 
     # 开始绘制脚注
     __y_pos += __table_size[1] + __table_padding_b
