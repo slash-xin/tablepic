@@ -1,0 +1,25 @@
+tests/test_render.py
+  a0fe162330204cc2 3,8,11-12,185-271
+src/tablepic/main.py
+  a0fe162330204cc2 19,537-549,845,854-862,865
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.0",
+  "base_commit_sha": "f53e02dcb4c1f5621b2b8579369b474e8eac8e64",
+  "prompts": {
+    "a0fe162330204cc2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bb8-e84b-7cd2-9587-043f06f8f28b",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 116,
+      "total_deletions": 7,
+      "accepted_lines": 116,
+      "overriden_lines": 0
+    }
+  }
+}
