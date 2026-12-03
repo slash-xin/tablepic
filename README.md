@@ -64,6 +64,7 @@ pip install tablepic
 ### v0.3.0
 
 #### 更新概览
+- 更新日期：2026.12.03
 - 更新内容：字体不再依赖操作系统的系统字体，改为随包内置一个开源中文字体。
   - 1、不传 `font_path` 时使用内置字体（Noto Sans SC，GBK 子集），在 Windows、macOS、Linux 以及没有任何字体的容器中输出一致。
   - 2、`font_path` 改为可选参数（`complex_table_pic` 的参数顺序不变）；指定时只接受字体文件路径。
