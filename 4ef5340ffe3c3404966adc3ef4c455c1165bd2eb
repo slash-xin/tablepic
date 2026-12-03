@@ -1,0 +1,29 @@
+README.md
+  db3e7a05ec6ab7f3 71-84,87-88,90-103,105-106,108-121
+pyproject.toml
+  db3e7a05ec6ab7f3 8
+src/tablepic/main.py
+  db3e7a05ec6ab7f3 20,235,243,254-255,284-285,1028,1052-1053
+src/tablepic/validation.py
+  db3e7a05ec6ab7f3 48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.1",
+  "base_commit_sha": "4ef5340ffe3c3404966adc3ef4c455c1165bd2eb",
+  "prompts": {
+    "db3e7a05ec6ab7f3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c6e-842a-7311-aecb-77fab08824ca",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 62,
+      "total_deletions": 14,
+      "accepted_lines": 58,
+      "overriden_lines": 5
+    }
+  }
+}
