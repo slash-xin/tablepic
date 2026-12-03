@@ -69,6 +69,7 @@ pip install tablepic
   - 2、`font_path` 改为可选参数（`complex_table_pic` 的参数顺序不变）；指定时只接受字体文件路径。
   - 3、渲染前检查字体是否覆盖全部字符，缺字时抛出 `MissingGlyphError`，不再出现文字被悄悄吞掉或显示为方框的情况。
   - 4、版本要求 Python >= 3.9。
+  - 5、渲染时在进程内复用字体对象与图标，输出逐像素不变。带图标的表格从秒级降到百毫秒级：50×10 带图标从 4.5 s 降到 0.26 s，200×10 带图标从 18.8 s 降到 0.74 s；不带图标的表格快 2.5~3 倍（Python 3.9 / Pillow 11.3，可用 `python benchmarks/bench.py` 复现）。
 
 #### 内置字体
 内置字体是 [Noto Sans SC](https://github.com/notofonts/noto-cjk) Regular（与思源黑体同源）的 GBK 子集。安装后即可渲染中文和英文，无需任何配置；各平台、各机器的输出完全一致（列宽由字体测量得到，字体相同，布局才相同）。覆盖范围：
