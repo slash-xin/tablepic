@@ -14,6 +14,11 @@
   - [1. 概述](#1-概述)
   - [2. 安装](#2-安装)
   - [3. 版本说明](#3-版本说明)
+    - [v0.4.0](#v040)
+      - [更新内容](#更新内容)
+      - [像素会变化的地方](#像素会变化的地方)
+      - [从静默变为报错或告警](#从静默变为报错或告警)
+      - [以前会崩溃、现在可用](#以前会崩溃现在可用)
     - [v0.3.0](#v030)
       - [更新概览](#更新概览)
       - [内置字体](#内置字体)
@@ -62,6 +67,57 @@ pip install tablepic
 ```
 
 ## 3. 版本说明
+
+### v0.4.0
+
+更新日期为 2026-12-03。
+
+#### 更新内容
+
+- `complex_table_pic` 修复了表格内线比外框细一像素的问题，设置 `table_line_width=1` 也能画出内线。
+- `complex_table_pic` 支持以 `.jpg` 或 `.jpeg` 保存图片。透明区域会合成到白色背景上，保存为 PNG 则可保留透明度。
+- 中性圆形图标可以写作 `circle_neutral`，旧拼写 `cicle_neutral` 仍可使用。
+- 自动计算的图标边长至少为 1 像素，行高很小时，添加图标也不会缩窄所在列。
+- 图标颜色支持三位十六进制写法，例如 `arrow_up@#0f0` 与 `arrow_up@#00ff00` 等效。
+- 百分比图标的圆外区域改为透明，可随单元格底色显示。
+- 新 API 修正了空单元格和多行文字中空行的高度。
+- 旧 API `generate_table_pic` 支持数据区横向、纵向合并以及跨表头与数据区的合并。每行可采用紧凑行或整宽行写法。
+- 旧 API 修正了含换行文本的测量和对齐。
+- 旧 API 在计算列宽和行高时会计入表头文字，包括合并表头。
+- 旧 API 为标题和脚注补默认值时使用字典副本，调用方可以复用传入的字典。
+- 新旧 API 均会校验内容、合并和样式配置，并将可忽略的问题汇总为一条 `TablePicWarning`。
+- 新增 `tablepic.validation` 模块。可以用 `from tablepic import TablePicWarning` 导入告警类别，单独为它设置过滤规则。
+- 新增渲染、旧 API 与入参校验测试，并为两个 API 建立了 10 张 golden 基准图，在匹配的环境中逐像素比较输出。
+
+#### 像素会变化的地方
+
+- 新 API 的所有表格都按 `table_line_width` 绘制内线与外框，两者等宽。单独这项修复不会改变图片尺寸。
+- 新 API 按当前字体和字号的参考字高度为空单元格、换行产生的空行及纯空格行留位。参考字依次取“国”、`A`、`g`，都不可用时取字体度量值。
+- 百分比图标的四角现在透出单元格底色，圆内未填充部分仍为白色。
+- 旧 API 按 Pillow 的多行排版规则测量和定位含换行的表头及数据单元格。内边距按整个文字块只加一次，各行在块内左对齐。
+- 旧 API 会为较宽或较高的表头扩大自动计算的列宽或行高，因此长表头、多行表头可能改变整张图的尺寸。
+
+#### 从静默变为报错或告警
+
+以下输入会抛出 `ValueError`。
+
+- `row_num` 或 `col_num` 不是正整数，缺少必需的 `content`，要求序列的位置无法按下标读取，或标题、脚注、可见单元格的内容不是字符串。
+- 新 API 的一维内容少于可见格数，或二维内容的行列数与表格不符。二维内容请使用列表的列表，以元组作为第一行会报错。
+- 旧 API 的数据行数超过 `row_num`、表头内容少于剩余行中的可见表头格数，或某数据行的长度既不等于该行可见格数也不等于 `col_num`。
+- `cell_merge_dict` 应为字典或 `None`。键无法识别、起点越界或被重复指定、合并区域越界或重叠时会报错。跨度须为两个非负整数，也可用 `None` 表示不合并。旧 API 的键使用从零开始的非负坐标，如 `'0-1'`。
+- 图标配置缺少 `名称@颜色` 所需的分隔符或有多余的 `@`、图标名称未知，或百分比图标的数值无法解析。有效示例为 `percent_36.5@#0f0`。
+
+以下问题默认会继续绘图，同一次调用中的问题汇总为一条 `TablePicWarning`。
+
+- 忽略新 API 一维内容或旧 API 表头末尾多出的值，也忽略未知配置键和未匹配到单元格的样式键。样式值类型有误时使用下一项适用样式或默认值。
+- `col_width_dict` 和 `row_height_dict` 的键须为范围内的整数（不含布尔值），尺寸须为有限正数。无效项会被忽略，新 API 中越界的列号或行号也不会再撑大图片。
+- 有效的自定义列宽或行高小于内容所需尺寸时，新 API 采用测量值，旧 API 采用用户设置。此前通过 `print` 输出的尺寸提示现在使用 `TablePicWarning`，它是 `UserWarning` 的子类。以 `python -W error` 运行的脚本会在遇到此类告警时抛出异常。
+
+#### 以前会崩溃、现在可用
+
+- 旧 API 的数据区合并以前除单行数据的横向合并碰巧正确外，多数情形会错位或崩溃。现在，例如三列中前两列合并时，紧凑行可写成 `['华东小计', '30']`，整宽行可写成 `['华东小计', None, '30']`。若某一行全部被上一行的合并覆盖，保留 `[]` 或整宽占位行即可。
+- 旧 API 可以绘制无表头的纯数据表（`header_dict={'content': []}`），也可以绘制无数据的纯表头（`data_dict={'content': []}`）。两种情况下 `row_num` 都填写实际总行数。
+- 新 API 可以直接保存 `.jpg`，也可以渲染行高很小的带图标表格，使用 `circle_neutral` 或为图标指定三位十六进制颜色。
 
 ### v0.3.0
 
@@ -144,16 +200,12 @@ except tp.MissingGlyphError as e:
 代码示例：
 
 ```python
-bold_font_path = '/xxx/xxx.ttf
+bold_font_path = '/path/to/your/bold.ttf'
 
 cell_dict = {
-    'content': [
-        'xxx','xxx','xxx','xxx',
-        'xxx','xxx','xxx','xxx',
-        'xxx','xxx','xxx','xxx'
-    ],
-    'font_path': {'r0': bold_font_path, 'r-1': bold_font_path}
-    'back_color': {'r3': '#FF0000', 'c-1': '00FF00'}
+    'content': ['示例'] * 25,
+    'font_path': {'r0': bold_font_path, 'r-1': bold_font_path},
+    'back_color': {'r3': '#FF0000', 'c-1': '#00FF00'},
     'font_size': {4: 20, '1-0': 25, '2,2': 30, '-1,-1': 40}
 }
 ```
@@ -385,9 +437,10 @@ img_path = './pic/demo_table.png'
 tp.complex_table_pic(3, 3, title_list, cell_dict, font_path, img_path)
 ```
 
-在一些情况下，通过单元格在表格的坐标索引指定属性会更加方便。例如，“Content2”是表格中的第二行第二列，坐标索引是 `1-1`。在 v0.2.1 版本中增加此种方式的索引指定。也可以通过如下代码实现相同的效果：
+v0.2.1 起也可以用坐标指定样式。上例中的“Content2”位于第二行第二列，顺序索引 `4` 和坐标 `'1-1'` 都指向它。下面用坐标给这个单元格设置红色背景，并将字号调到 24。
 
 ```python
+import tablepic as tp
 
 cell_dict = {
     'content': ['Header1', 'Header2', 'Header3',
@@ -395,9 +448,9 @@ cell_dict = {
         'Content4', 'Content5', 'Content6',
     ],
     'back_color': {'1-1': '#FF0000'},
-    'font_path': {'1-1': font_bold_path},
+    'font_size': {'1-1': 24},
 }
-
+img = tp.complex_table_pic(3, 3, [], cell_dict)
 ```
 
 
@@ -659,15 +712,16 @@ table_padding={'padding_h': 20, 'padding_b':10}
 
 ```python
 # 指定第1行的背景色为红色
-cell_dict = {'content': ['xx','xx','xx','xx'] 'back_color': {'r0': '#FF0000'}}
+cell_dict = {'content': ['xx','xx','xx','xx'], 'back_color': {'r0': '#FF0000'}}
 
 # 指定第3行使用其他的字体，且大小为30；指定第4行第5列的单元格背景色为红色，第11个单元格内容左对齐
 new_font_path = '/User/xxx/xxx.ttf'
 cell_dict = {
-    'content': ['xx','xx','xx','xx'],
+    'content': [['xx'] * 5 for _ in range(4)],
     'font_path': {'r2': new_font_path},
-    'back_color': {10: '#FF0000'},
-    'align_h': {'c0': 'left'}
+    'font_size': {'r2': 30},
+    'back_color': {'3-4': '#FF0000'},
+    'align_h': {10: 'left'}
 }
 ```
 
@@ -945,13 +999,11 @@ tp.generate_table_pic(10, 8, title_list=title_list, header_dict=header_dict,
 - fore_color：可选，字符串或字典，数据单元格的文本颜色，与bk_color使用方法相同。默认值为'#000000'（黑色）。
 - align：可选，字符串或字典，数据单元格的对齐方式，与bk_color使用方法相同。默认值为'center'，其他有效值为'left'和'right'。
 
-当给参数 `font_size, bk_color, fore_color, align` 赋值字典时，字典的key是表头内容的索引。让我们看一个例子。
+`font_size`、`bk_color`、`fore_color` 和 `align` 用字典指定时，可按行、列或单元格设置样式。行号从数据区第一行算起，列号按整张表的物理列计算，两者都从 0 开始。
 
-
-当给参数 `font_size, bk_color, fore_color, align` 赋值字典时，其key可以是以下三种类型：
-- 行索引: `r0` 表示第一行数据，样式将会影响整一行
-- 列索引: `c2` 表示第三列数据，样式将会影响整一列
-- 单元格坐标: `2-3` 表示位于第三行第四列的单元格，样式仅应用于该单元格
+- `r0` 设置第一行数据的样式。
+- `c2` 设置第三个物理列的数据样式。即使前面的列有合并，列号仍然相同。
+- `2-3` 只设置第三行数据、第四个物理列的单元格样式。
 
 来看一个示例：
 

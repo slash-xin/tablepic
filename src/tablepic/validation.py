@@ -45,7 +45,7 @@ def __integer(value):
     return isinstance(value, Integral) and not isinstance(value, bool)
 
 
-def __validate_size_dict(sizes, count, name, collector):
+def _validate_size_dict(sizes, count, name, collector):
     """保留有效的行高或列宽，向本次渲染的收集器报告被忽略的项。"""
     result = {}
     for index, size in sizes.items():

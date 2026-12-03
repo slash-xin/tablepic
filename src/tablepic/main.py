@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image, ImageFont, ImageDraw
 
 from .font import FontError, FontNotFoundError, MissingGlyphError, check_font_coverage, codepoints, load_font, load_font_cached, resolve_font_path  # noqa: F401  异常类在此重新导出
-from .validation import (TablePicWarning, WarningCollector, __validate_size_dict, cell_keys, resolve_merges,
+from .validation import (TablePicWarning, WarningCollector, _validate_size_dict, cell_keys, resolve_merges,
                          validate_complex_table_pic, validate_generate_table_pic)
 
 
@@ -232,7 +232,7 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     :param header_dict: dict, set the information for the table header.
         Example 1: {'content': ['Header1', 'Header2', 'Header3']}
         In this example, there are 3 headers for the table. It doesn't mean you must have 3 columns, because you can combine the multiple columns as one header.
-        The font size is 30, background color is '#CCD6EB', text color is white, and alignment is centered by default.
+        The font size is 30, background color is '#CCD6EB', text color is black ('#000000'), and alignment is centered by default.
 
         Example 2: {'content': ['Header1', 'Header2', 'Header3'], 'font_size': 35, 'bk_color': '#000000', 'fore_color': '#FFFFFF', 'align': 'left'}
         In this example, it specifies the font size is 35, the background color is black, text color is white, and the alignment is left-aligned.
@@ -240,7 +240,7 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         If you like, you can specifies the particula header's font size, background color, text color, and alignment. For example:
         {'content': ['Header1', 'Header2', 'Header3'], 'bk_color': {0:'#FF0000',2:'#00FF00'}, 'fore_color': {1:'#0000FF'}, 'align': {1:'right'}}
         It specifies the first header's background color is red, and third header's background color is green. The other header's background color is '#CCD6EB' by default.
-        The text color of the second header is blue, and other headers have a default text color of white. The alignment of the second header is right-aligned,
+        The text color of the second header is blue, and other headers have a default text color of black ('#000000'). The alignment of the second header is right-aligned,
         other headers have a default alignment of centered.
     :param data_dict: dict, Set the information for the data content of the table.
         Example 1: {'content': [['A001', '123', '456'], ['A002', '234', '345']]}
@@ -251,9 +251,8 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
         Example 2: {'content': [['A001', '123', '456'], ['A002', '234', '345']], 'bk_color': '#FFFFFF', 'fore_color': '#000000', 'align': 'right'}
         It specify the all data cell's background color is white, the text color is black, and the alignment is right-aligned.
 
-        Example 3: {'content': ['A001', '123', '456'], ['A002', '234', '345']], 'bk_color': {'r0': '#FFFF00'}, 'fore_color': {'c1':'#00FF00'}, 'align': {'2-3':'left'}}
-        It specify the first row's background color is yellow, the second column's text color is green, and the alignment of cell which in the third row and fourth column
-        is left-aligned. 'r0' means 0-index row, 'c2' means 2-indexed column. '3-5' means the cell located in the fourth row and sixth column.
+        Example 3: {'content': [['A001', '123', '456'], ['A002', '234', '345']], 'bk_color': {'r0': '#FFFF00'}, 'fore_color': {'c1':'#00FF00'}, 'align': {'1-2':'left'}}
+        第一行数据的背景为黄色，第二列的文字为绿色，第二行数据、第三列的单元格 ('1-2') 左对齐。
     :param img_path: Set the path for saving the image. If none then the image will not be saved.
     :param footnote_list: list, Optional parameter. Set the footnote information. The structure is the same as title_info. The default alignment
         is right-aligned, font size is 30, and height is 80 by default.
@@ -282,8 +281,8 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     normalized = {}
     layout = validate_generate_table_pic(row_num, col_num, title_list, header_dict, data_dict, footnote_list,
                                          cell_merge_dict, collector=issues, normalized=normalized)
-    col_width_dict = __validate_size_dict(col_width_dict, col_num, 'col_width_dict', issues)
-    row_height_dict = __validate_size_dict(row_height_dict, row_num, 'row_height_dict', issues)
+    col_width_dict = _validate_size_dict(col_width_dict, col_num, 'col_width_dict', issues)
+    row_height_dict = _validate_size_dict(row_height_dict, row_num, 'row_height_dict', issues)
     title_list, footnote_list = normalized['title_list'], normalized['footnote_list']
     header_dict, data_dict = normalized['header_dict'], normalized['data_dict']
     header_row = layout['header_row']
@@ -1026,7 +1025,7 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     :param cell_dict: dict, 表格单元格内容及属性字典。示例：
             `{'content': ['Header1','Header2','Data1','Data2']}`
         `content`键包含表格所有单元格的内容，并且都是字符串类型。还包括以下可选的键：
-            `font_path`, `font_size`, `back_color`, `fore_color`, `align_h`, `align_v`, `padding_h`, `padding_v`。
+            `font_path`, `font_size`, `back_color`, `fore_color`, `align_h`, `align_v`, `icon_config`, `newline_margin_rate`, `padding_h`, `padding_v`。
         取值示例：
             - `{'content': ['Header1','Header2','Data1','Data2'], 'back_color': {'r0': '#FFFF00'}, 'fore_color': {'c1':'#00FF00'}, 'align_h': {6: 'left'}}`
     :param font_path: str, 可选参数，设置表格默认的字体文件路径。默认为 None，此时使用内置字体（Noto Sans SC，GBK 子集；覆盖中英文及常用符号），
@@ -1050,8 +1049,8 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     normalized = {}
     layout = validate_complex_table_pic(row_num, col_num, title_list, cell_dict, footnote_list,
                                         cell_merge_dict, collector=issues, normalized=normalized)
-    col_width_dict = __validate_size_dict(col_width_dict, col_num, 'col_width_dict', issues)
-    row_height_dict = __validate_size_dict(row_height_dict, row_num, 'row_height_dict', issues)
+    col_width_dict = _validate_size_dict(col_width_dict, col_num, 'col_width_dict', issues)
+    row_height_dict = _validate_size_dict(row_height_dict, row_num, 'row_height_dict', issues)
     title_list, cell_dict, footnote_list = normalized['title_list'], normalized['cell_dict'], normalized['footnote_list']
     # Default configuration value
     __default_config = __get_default_config()
