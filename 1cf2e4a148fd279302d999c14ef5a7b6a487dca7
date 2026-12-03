@@ -1,0 +1,25 @@
+src/tablepic/main.py
+  ea5cf33cae28795f 468,470,994-995
+tests/test_render.py
+  ea5cf33cae28795f 98-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.0",
+  "base_commit_sha": "1cf2e4a148fd279302d999c14ef5a7b6a487dca7",
+  "prompts": {
+    "ea5cf33cae28795f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b91-0c32-7212-8456-077b57058eb8",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 23,
+      "total_deletions": 4,
+      "accepted_lines": 23,
+      "overriden_lines": 0
+    }
+  }
+}
