@@ -1,0 +1,25 @@
+tests/test_legacy_api.py
+  4c3f7c9250d131b7 23-46
+src/tablepic/main.py
+  4c3f7c9250d131b7 137-138,1019
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.0",
+  "base_commit_sha": "ea110de5416cf3a2d81ca23cb7084253836fcd56",
+  "prompts": {
+    "4c3f7c9250d131b7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bc0-4277-7970-b518-6ec5994e381d",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 27,
+      "total_deletions": 2,
+      "accepted_lines": 27,
+      "overriden_lines": 0
+    }
+  }
+}
