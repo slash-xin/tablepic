@@ -1,0 +1,203 @@
+'''内置字体、字体文件解析与缺字检查的测试。不依赖任何系统字体。'''
+import hashlib
+import io
+import json
+import pathlib
+
+import pytest
+from PIL import Image, ImageFont
+
+import tablepic as tp
+from tablepic import font as font_module
+
+FONT_DIR = pathlib.Path(font_module.__file__).parent / 'fonts'
+MANIFEST = json.loads((FONT_DIR / 'manifest.json').read_text(encoding='utf-8'))
+TITLES = [{'content': '标题 Title', 'padding_b': 0}]
+KOREAN = '서울'
+
+
+def sha256(path) -> str:
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+@pytest.fixture
+def latin_only_font(tmp_path):
+    '''一个只含拉丁字符的字体文件（取 Pillow 内嵌的默认字体），充当“用户指定但不包含中文”的字体。'''
+    try:
+        data = ImageFont.load_default(20).path.getvalue()
+    except AttributeError:
+        pytest.skip('需要 Pillow >= 10.1')
+    path = tmp_path / 'latin-only.ttf'
+    path.write_bytes(data)
+    return path
+
+
+# ---------- 内置字体资源 ----------
+
+def test_bundled_font_file_matches_manifest():
+    path = FONT_DIR / font_module.BUNDLED_FONT_NAME
+    assert path.is_file()
+    assert sha256(path) == MANIFEST['subset']['sha256']
+    assert (FONT_DIR / 'OFL.txt').is_file()
+
+
+def test_bundled_font_is_used_by_default():
+    assert font_module.resolve_font_path(None) == font_module.bundled_font_path()
+    assert tp.main.get_font(None, 20).getname() == ('Noto Sans SC', 'Regular')
+
+
+@pytest.mark.parametrize('api', ['complex_table_pic', 'generate_table_pic'])
+def test_apis_render_without_font_path(api):
+    if api == 'complex_table_pic':
+        image = tp.complex_table_pic(2, 2, TITLES, {'content': ['区域', '指标', '华东', '1,200']})
+    else:
+        image = tp.generate_table_pic(2, 2, TITLES, {'content': ['区域', '指标']}, {'content': [['华东', '1,200']]})
+    assert isinstance(image, Image.Image)
+
+
+def test_bundled_font_covers_chinese_english_and_symbols():
+    text = '简体 繁體 堃喆昇 ABC abc 1,234.56% ①㎡ ℃ ±√ → αβγ タワー'
+    tp.complex_table_pic(1, 1, TITLES, {'content': [text]})  # 不抛异常即通过
+
+
+def test_bundled_font_falls_back_to_temp_file_when_not_on_disk(monkeypatch):
+    '''包被打进 zip 等归档时，内置字体不在磁盘上，应释放为临时文件。'''
+    real_path = font_module.bundled_font_path()
+
+    class MemoryResource:
+        def joinpath(self, *parts):
+            return self
+
+        def __str__(self):
+            return 'memory://tablepic/fonts/NotoSansSC-GBK.otf'
+
+        def read_bytes(self):
+            return pathlib.Path(real_path).read_bytes()
+
+    monkeypatch.setattr(font_module.resources, 'files', lambda package: MemoryResource())
+    font_module.bundled_font_path.cache_clear()
+    try:
+        path = font_module.bundled_font_path()
+        assert pathlib.Path(path).is_file()
+        assert ImageFont.truetype(path, 20).getname() == ('Noto Sans SC', 'Regular')
+    finally:
+        font_module.bundled_font_path.cache_clear()
+
+
+# ---------- 缺字 ----------
+
+def test_error_hierarchy():
+    assert issubclass(tp.FontNotFoundError, tp.FontError)
+    assert issubclass(tp.MissingGlyphError, tp.FontError)
+
+
+@pytest.mark.parametrize('text', [f'{KOREAN} 한국어', '😀 emoji', '𠀾'])
+def test_missing_glyph_with_bundled_font_raises(text):
+    with pytest.raises(tp.MissingGlyphError) as excinfo:
+        tp.complex_table_pic(1, 1, TITLES, {'content': [text]})
+    message = str(excinfo.value)
+    assert text.strip()[0] in message and 'font_path' in message
+
+
+@pytest.mark.parametrize('part', ['title', 'footnote', 'cell'])
+def test_missing_glyph_is_checked_for_every_part(part):
+    titles, cells, footnotes = TITLES, {'content': ['表格']}, []
+    if part == 'title':
+        titles = [{'content': KOREAN}]
+    elif part == 'footnote':
+        footnotes = [{'content': KOREAN}]
+    else:
+        cells = {'content': [KOREAN]}
+    with pytest.raises(tp.MissingGlyphError):
+        tp.complex_table_pic(1, 1, titles, cells, footnote_list=footnotes)
+
+
+def test_legacy_api_checks_missing_glyph_too():
+    with pytest.raises(tp.MissingGlyphError):
+        tp.generate_table_pic(1, 1, [{'content': 't'}], {'content': [KOREAN]}, {'content': ['a']})
+
+
+def test_whitespace_and_control_characters_are_not_checked():
+    tp.complex_table_pic(1, 1, TITLES, {'content': ['a\u00a0b\n\u200b\t c']})
+
+
+def test_missing_glyph_list_is_truncated(latin_only_font):
+    text = ''.join(chr(0xAC00 + i) for i in range(font_module.MAX_LISTED_CHARS + 5))
+    with pytest.raises(tp.MissingGlyphError) as excinfo:
+        tp.complex_table_pic(1, 1, [{'content': 'Title'}], {'content': [text]}, font_path=latin_only_font)
+    assert f'等共 {len(text)} 个' in str(excinfo.value)
+
+
+# ---------- 用户指定字体 ----------
+
+def test_user_font_path_is_used(latin_only_font):
+    image = tp.complex_table_pic(2, 2, [{'content': 'Title', 'padding_b': 0}], {'content': ['abc', '123', 'x', 'y']}, str(latin_only_font))
+    assert isinstance(image, Image.Image)
+
+
+def test_user_font_accepts_pathlib_and_keeps_positional_arguments(tmp_path, latin_only_font):
+    assert font_module.resolve_font_path(latin_only_font) == str(latin_only_font)
+    out = tmp_path / 'table.png'
+    tp.complex_table_pic(1, 1, TITLES, {'content': ['a']}, None, str(out))  # font_path、img_path 的位置不变
+    assert out.is_file()
+
+
+def test_user_font_without_needed_glyph_raises(latin_only_font):
+    with pytest.raises(tp.MissingGlyphError) as excinfo:
+        tp.complex_table_pic(1, 1, TITLES, {'content': ['表格']}, font_path=latin_only_font)
+    message = str(excinfo.value)
+    assert str(latin_only_font) in message and '表' in message and '格' in message and '请更换' in message
+
+
+def test_per_cell_font_is_validated(tmp_path, latin_only_font):
+    cells = {'content': [['abc', 'abc'], ['表格', 'abc']], 'font_path': {'r1': str(latin_only_font)}}
+    with pytest.raises(tp.MissingGlyphError):
+        tp.complex_table_pic(2, 2, TITLES, cells)
+    with pytest.raises(tp.FontNotFoundError):
+        tp.complex_table_pic(1, 1, TITLES, {'content': ['a'], 'font_path': {'0-0': str(tmp_path / 'missing.ttf')}})
+    with pytest.raises(tp.FontNotFoundError):
+        tp.complex_table_pic(1, 1, [{'content': 't', 'font_path': str(tmp_path / 'missing.ttf')}], {'content': ['a']})
+
+
+def test_missing_or_unloadable_font_file_raises(tmp_path):
+    with pytest.raises(tp.FontNotFoundError):
+        tp.complex_table_pic(1, 1, TITLES, {'content': ['a']}, font_path='/no/such/font.ttf')
+    with pytest.raises(tp.FontNotFoundError):
+        tp.generate_table_pic(1, 1, TITLES, {'content': ['a']}, {'content': ['b']}, font_path='/no/such/font.ttf')
+    fake = tmp_path / 'fake.ttf'
+    fake.write_bytes(b'not a font at all')
+    with pytest.raises(tp.FontNotFoundError):
+        tp.complex_table_pic(1, 1, TITLES, {'content': ['a']}, font_path=fake)
+
+
+def test_unsupported_font_path_type_raises():
+    for bad in (b'/tmp/x.ttf', io.BytesIO(b'abc'), 123):
+        with pytest.raises(tp.FontError) as excinfo:
+            tp.complex_table_pic(1, 1, TITLES, {'content': ['a']}, font_path=bad)
+        assert type(excinfo.value) is tp.FontError
+
+
+# ---------- cmap 解析 ----------
+
+def test_read_codepoints_of_bundled_font():
+    codepoints = font_module.read_codepoints((FONT_DIR / font_module.BUNDLED_FONT_NAME).read_bytes())
+    assert {ord(c) for c in '表A1①㎡'} <= codepoints
+    assert ord(KOREAN[0]) not in codepoints and 0x1F600 not in codepoints
+
+
+def test_read_codepoints_returns_none_for_unparseable_data():
+    assert font_module.read_codepoints(b'') is None
+    assert font_module.read_codepoints(b'wOFF\x00\x01\x00\x00' + b'\x00' * 64) is None
+    assert font_module.read_codepoints(b'ttcf\x00\x01\x00\x00' + b'\x00' * 16) is None
+
+
+def test_read_codepoints_handles_font_collections():
+    '''macOS 自带的 .ttc：face 0 是繁体 Heiti TC，face 1 是简体 Heiti SC。'''
+    path = pathlib.Path('/System/Library/Fonts/STHeiti Light.ttc')
+    if not path.is_file():
+        pytest.skip('需要 macOS 系统字体')
+    data = path.read_bytes()
+    face_1 = font_module.read_codepoints(data, 1)
+    assert ord('表') in face_1
+    assert face_1 == font_module.codepoints(str(path), 1) != font_module.read_codepoints(data, 0)
+    assert font_module.read_codepoints(data, 99) is None
