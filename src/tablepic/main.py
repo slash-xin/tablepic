@@ -134,7 +134,8 @@ def __table_layout(row_num, col_num, start_pos, margin=3, cell_width=150, cell_h
 
 def __process_title_footnote(title_or_footnote:list, default_align:str, default_font_size:int, default_height:int, default_color:str) -> list:
     result_list = []
-    for idx, content_dict in enumerate(title_or_footnote):
+    for idx, item in enumerate(title_or_footnote):
+        content_dict = item.copy()
         content_dict['font_size'] = content_dict.get('font_size', default_font_size) if idx == 0 else content_dict.get('font_size', default_font_size-10)
         content_dict['color'] = content_dict.get('color', default_color)
         content_dict['align'] = content_dict.get('align', default_align)
@@ -1015,7 +1016,7 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     :param cell_dict: dict, 表格单元格内容及属性字典。示例：
             `{'content': ['Header1','Header2','Data1','Data2']}`
         `content`键包含表格所有单元格的内容，并且都是字符串类型。还包括以下可选的键：
-            `font_path`, `font_size`, `back_color`, `fore_color`, `align_h`, `align_v`, `height`, `width`, `padding_h`, `padding_v`。
+            `font_path`, `font_size`, `back_color`, `fore_color`, `align_h`, `align_v`, `padding_h`, `padding_v`。
         取值示例：
             - `{'content': ['Header1','Header2','Data1','Data2'], 'back_color': {'r0': '#FFFF00'}, 'fore_color': {'c1':'#00FF00'}, 'align_h': {6: 'left'}}`
     :param font_path: str, 可选参数，设置表格默认的字体文件路径。默认为 None，此时使用内置字体（Noto Sans SC，GBK 子集；覆盖中英文及常用符号），

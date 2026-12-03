@@ -20,6 +20,30 @@ def no_warnings():
         yield
 
 
+def test_reusing_title_as_footnote_matches_fresh_footnote():
+    shared = {'content': '同一段文字'}
+    fresh = shared.copy()
+    header, data = {'content': ['A']}, {'content': []}
+
+    main.generate_table_pic(1, 1, [shared], header, data)
+    actual = main.generate_table_pic(1, 1, [], header, data, footnote_list=[shared])
+    expected = main.generate_table_pic(1, 1, [], header, data, footnote_list=[fresh])
+
+    assert actual.size == expected.size
+    assert actual.tobytes() == expected.tobytes()
+
+
+def test_title_and_footnote_inputs_are_preserved():
+    title = {'content': '标题', 'align': 'left'}
+    footnote = {'content': '脚注', 'font_size': 18}
+    original_title, original_footnote = title.copy(), footnote.copy()
+
+    main.generate_table_pic(1, 1, [title], {'content': ['A']}, {'content': []}, footnote_list=[footnote])
+
+    assert title == original_title
+    assert footnote == original_footnote
+
+
 def __check_grid(monkeypatch, rows, cols, header_rows, merges, full_rows=(), title=''):
     '''从物理网格构造输入，并独立核对每个可见锚点的矩形、文字和实际底色。'''
     rectangles, texts = record_draw(monkeypatch)
