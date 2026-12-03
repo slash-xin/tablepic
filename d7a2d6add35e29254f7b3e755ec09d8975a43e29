@@ -1,0 +1,29 @@
+src/tablepic/validation.py
+  baca80cccb2fe574 23-25,32-34,60-61,63,185
+tests/test_validation.py
+  baca80cccb2fe574 2,4,308-317,369-370,378,383-384,388-393
+src/tablepic/main.py
+  baca80cccb2fe574 484-487,496-497
+tests/test_render.py
+  baca80cccb2fe574 128,130-131,134-135,137,141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.1",
+  "base_commit_sha": "d7a2d6add35e29254f7b3e755ec09d8975a43e29",
+  "prompts": {
+    "baca80cccb2fe574": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c7f-55ba-7cf2-bbc6-f161e3c96b56",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 46,
+      "total_deletions": 18,
+      "accepted_lines": 46,
+      "overriden_lines": 0
+    }
+  }
+}
