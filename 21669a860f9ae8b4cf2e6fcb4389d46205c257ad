@@ -1,0 +1,23 @@
+tests/test_render.py
+  4a9a85c354fa1db9 1-2,5-6,32-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.0",
+  "base_commit_sha": "21669a860f9ae8b4cf2e6fcb4389d46205c257ad",
+  "prompts": {
+    "4a9a85c354fa1db9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b89-9522-7e60-87ce-368617d62982",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 35,
+      "total_deletions": 2,
+      "accepted_lines": 35,
+      "overriden_lines": 0
+    }
+  }
+}
