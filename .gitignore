@@ -1,3 +1,5 @@
 back_readme_en.md
 
 src/tablepic.egg-info
+__pycache__/
+.pytest_cache/
