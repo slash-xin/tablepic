@@ -550,7 +550,8 @@ def __process_title_attribute(font_path:str, title_list:list, default_config:dic
         ['x_offset', 0]
     ]
     for idx, title in enumerate(title_list):
-        title_attribute_dict[idx] = dict([[__attr[0], title.get(__attr[0], __attr[1])] for __attr in __attribute_list])
+        # 显式写成 None 的属性（如 font_path=None）与未指定同样处理，取默认值
+        title_attribute_dict[idx] = dict([[__attr[0], __coalesce_list([title.get(__attr[0]), __attr[1]])] for __attr in __attribute_list])
     return title_attribute_dict
 
 def __process_footnote_attribute(font_path:str, footnote_list:list, default_config:dict):
@@ -580,7 +581,8 @@ def __process_footnote_attribute(font_path:str, footnote_list:list, default_conf
         ['x_offset', 30]
     ]
     for idx, footnote in enumerate(footnote_list):
-        footnote_attribute_dict[idx] = dict([[__attr[0], footnote.get(__attr[0], __attr[1])] for __attr in __attribute_list])
+        # 显式写成 None 的属性（如 font_path=None）与未指定同样处理，取默认值
+        footnote_attribute_dict[idx] = dict([[__attr[0], __coalesce_list([footnote.get(__attr[0]), __attr[1]])] for __attr in __attribute_list])
     return footnote_attribute_dict
 
 

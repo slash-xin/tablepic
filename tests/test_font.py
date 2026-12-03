@@ -201,3 +201,31 @@ def test_read_codepoints_handles_font_collections():
     assert ord('表') in face_1
     assert face_1 == font_module.codepoints(str(path), 1) != font_module.read_codepoints(data, 0)
     assert font_module.read_codepoints(data, 99) is None
+
+
+# ---------- 显式 None 的处理 ----------
+
+def _ink_outside_table(image):
+    '''表格以外区域（标题、脚注所在处）的墨迹像素数。'''
+    import numpy as np
+    pixels = np.array(image.convert('RGB')).astype(int)
+    white_rows = (pixels == 255).all(axis=2).any(axis=1)
+    table_rows = np.where(white_rows)[0]
+    mask = np.ones(pixels.shape[0], bool)
+    mask[table_rows.min():table_rows.max() + 1] = False
+    return int((pixels[mask].sum(axis=2) < 300).sum())
+
+
+def test_explicit_none_font_path_in_title_and_footnote_means_default_font():
+    '''与主参数一致：显式的 font_path=None 表示使用默认（内置）字体，而不是把 None 传给 Pillow。'''
+    title = {'content': '标题', 'font_path': None, 'padding_b': 0}
+    footnote = {'content': '脚注', 'font_path': None}
+    with_none = tp.complex_table_pic(1, 1, [title], {'content': ['表格']}, footnote_list=[footnote])
+    reference = tp.complex_table_pic(1, 1, [{'content': '标题', 'padding_b': 0}], {'content': ['表格']}, footnote_list=[{'content': '脚注'}])
+    assert with_none.size == reference.size
+    assert _ink_outside_table(with_none) == _ink_outside_table(reference) > 0
+
+
+def test_explicit_none_cell_font_path_means_default_font():
+    cells = {'content': [['表格', 'abc']], 'font_path': {'0-0': None}}
+    assert tp.complex_table_pic(1, 2, TITLES, cells).size == tp.complex_table_pic(1, 2, TITLES, {'content': [['表格', 'abc']]}).size
