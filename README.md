@@ -35,7 +35,7 @@
   - [4. v0.2.0新版本使用说明](#4-v020新版本使用说明)
     - [4.1.1. 标题部分结构及定义](#411-标题部分结构及定义)
     - [4.1.2. 脚注部分结构及定义](#412-脚注部分结构及定义)
-    - [4.1.2. 表格部分结构及定义](#412-表格部分结构及定义)
+    - [4.1.3. 表格部分结构及定义](#413-表格部分结构及定义)
   - [5. v0.1.0版本前的使用说明](#5-v010版本前的使用说明)
     - [基础表格](#基础表格)
     - [合并表头单元格](#合并表头单元格)
@@ -71,12 +71,17 @@ pip install tablepic
   - 3、渲染前检查字体是否覆盖全部字符，缺字时抛出 `MissingGlyphError`，不再出现文字被悄悄吞掉或显示为方框的情况。
   - 4、版本要求 Python >= 3.9。
   - 5、渲染时在进程内复用字体对象与图标，输出逐像素不变。带图标的表格从秒级降到百毫秒级：50×10 带图标从 4.5 s 降到 0.26 s，200×10 带图标从 18.8 s 降到 0.74 s；不带图标的表格快 2.5~3 倍（Python 3.9 / Pillow 11.3，可用 `python benchmarks/bench.py` 复现）。
+  - 6、README 更新一轮：示例配图按新的默认字体重新生成，修正了示例片段和若干文档错误。
 
 #### 内置字体
 内置字体是 [Noto Sans SC](https://github.com/notofonts/noto-cjk) Regular（与思源黑体同源）的 GBK 子集。安装后即可渲染中文和英文，无需任何配置；各平台、各机器的输出完全一致（列宽由字体测量得到，字体相同，布局才相同）。覆盖范围：
 - 中文：GBK 收录的全部汉字，含简体、繁体常用字和生僻姓名字（如 堃、喆、昇）
 - 英文：基本拉丁字母、数字、拉丁补充与扩展-A（含拼音声调字母）
 - 其他：日文假名、希腊与西里尔字母、常用标点、货币、数学符号、箭头、带圈数字、制表符、全角字符
+
+默认字体的渲染效果（未传 `font_path`；标题和“合计”行另外指定了粗体字体文件）：
+
+![v0.3.0 默认字体](./pic/demo_v0.3.0_default_font.png)
 
 ```python
 import tablepic as tp
@@ -91,7 +96,12 @@ img = tp.generate_table_pic(2, 2, title_list, {'content': ['区域', '指标']},
 传入字体文件路径（`str` 或 `pathlib.Path`），标题、脚注、单元格仍可单独指定 `font_path`。`.ttc` 文件默认使用第一个 face。文件不存在或无法加载时抛出 `FontNotFoundError`。
 
 ```python
-tp.complex_table_pic(2, 2, title_list, cell_dict, font_path='/path/to/your/font.ttf')
+import tablepic as tp
+
+title_list = [{'content': '各区域数据统计'}]
+cell_dict = {'content': [['区域', '指标'], ['华东', '1,200']]}
+# font_path 支持字符串路径或 pathlib.Path；.ttc 文件默认使用第一个 face
+img = tp.complex_table_pic(2, 2, title_list, cell_dict, font_path='/path/to/your/font.ttf')
 ```
 
 #### 缺字检查
@@ -187,6 +197,8 @@ cell_dict = {
 - 图标的颜色
 
 图标的类型即为上图中每个图标下方的名字，颜色通过十六进制颜色代码指定，两部分信息通过“@”进行分割。其中百分比图标可以指定具体的百分比数。
+
+> 注：受早期资源文件名拼写错误的影响，`circle_neutral` 目前需要写成 `cicle_neutral` 才能使用。
 
 示例代码：
 
@@ -367,8 +379,8 @@ cell_dict = {
     'back_color': {4: '#FF0000'},
     'font_path': {4: font_bold_path},
 }
-img_path = './pic/demo_table.jpg'
-tp.complex_table_pic(5, 4, title_list, cell_dict, font_path, img_path, footnote_list)
+img_path = './pic/demo_table.png'
+tp.complex_table_pic(3, 3, title_list, cell_dict, font_path, img_path)
 ```
 
 在一些情况下，通过单元格在表格的坐标索引指定属性会更加方便。例如，“Content2”是表格中的第二行第二列，坐标索引是 `1-1`。在 v0.2.1 版本中增加此种方式的索引指定。也可以通过如下代码实现相同的效果：
@@ -417,6 +429,8 @@ bug修复。
 
 代码：
 ```python
+import tablepic as tp
+
 # Before version v0.0.9
 title_list = [{'content': 'This is a long tile, which is longer than the table'}]
 header_dict = {'content': [f'Header{i+1}' for i in range(5)]}
@@ -512,7 +526,7 @@ v0.0.4版本的结果：
 - title_list:list[dict], 必选参数，指定标题内容及设置
 - cell_dict:dict, 必选参数，指定表格的内容及设置
 - font_path:str=None, 可选参数，指定全局的字体文件路径；默认使用内置字体（Noto Sans SC，GBK 子集），详见 [v0.3.0 版本说明](#v030)
-- img_path:str=None, 可选参数，指定图片的生成路径；若不指定，则返回Image对象，可用于 `combine_multiple_pic` 函数，将多个图片合并
+- img_path:str=None, 可选参数，指定图片的生成路径；若不指定，则返回Image对象，可用于 `combine_multiple_pic` 函数，将多个图片合并。建议保存为 .png：本函数生成的是带透明通道的 RGBA 图像，保存为 .jpg 等不支持透明通道的格式会报错，此时请使用返回的图像对象并先转换，例如 `tp.complex_table_pic(...).convert('RGB').save('table.jpg')`
 - footnote_list:list[dict], 可选参数，指定脚注内容及设置
 - col_width_dict:dict, 可选参数，自定义列的宽度；默认会根据内容及字体大小自动计算
 - row_height_dict:dict, 可选参数，自定义行的高度；默认会根据内容及字体大小自动计算
@@ -578,7 +592,7 @@ title_list = [
 
 有关用法，及注意事项参见标题部分。
 
-### 4.1.2. 表格部分结构及定义
+### 4.1.3. 表格部分结构及定义
 
 表格部分通过三个核心的必选参数进行定义：
 - row_num: int类型, 指定表格的总行数
@@ -621,8 +635,8 @@ table_padding={'padding_h': 20, 'padding_b':10}
 
 接下来是三个针对表格内容的整体属性key：
 - newline_margin_rate: float, 如果指定的单元格内容中存在换行符时，行间距为行内容高度的占比，默认为20%；
-- pading_h:int， 单元格内容与左右边框的间距（设置单侧间距为多少），参见下文图中的“cell_padding_h”，默认为20；
-- pading_v:int， 单元格内容与上下边框的间距（设置单侧间距为多少），参见下文图中的“cell_padding_v”，默认为10；
+- padding_h:int， 单元格内容与左右边框的间距（设置单侧间距为多少），参见下文图中的“cell_padding_h”，默认为20；
+- padding_v:int， 单元格内容与上下边框的间距（设置单侧间距为多少），参见下文图中的“cell_padding_v”，默认为10；
 
 下面的属性key，可以按 单元格、列、行、所有单元格的方式设定：
 - font_path: 文字内容的字体路径，默认为参数 `font_path` 的值；
@@ -630,12 +644,14 @@ table_padding={'padding_h': 20, 'padding_b':10}
 - back_color: 单元格背景色，默认为白色；
 - fore_color: 文字内容颜色，默认为黑色；
 - align_h: 文字内容的水平对齐方式，默认为`center`，还可以设定`left`, `right`；
-- align_v: 文字内容的垂直对齐方式，默认为`center`，还可以设定`left`, `right`；
+- align_v: 文字内容的垂直对齐方式，默认为`center`，还可以设定`top`, `bottom`；
 
 以上6个key如果直接指定值则会对所有单元格生效，若想要指定某一列，或者某一行，或者某个具体的单元格，则需要通过字典的形式指定。
 - 按行指定时字典的key为 `r[行索引]`，第一行为`r0`，第二行为`r1`，以此类推；
 - 按列指定时字典的key为 `c[列索引]`，第一例为`c0`，第二列为`c1`，以此类推；
 - 按单元格指定时字典的key为单元格的顺序索引，跟`content`指定的列表内容的索引一致，第5个单元格为 `4`，以此类推；
+
+同一个单元格同时命中多个级别时，优先级为：**单元格 > 列 > 行 > 表格整体 > 默认值**。例如给整列设置了文字颜色，表头若要保留白色，需要用单元格级的 key（如 `'0-2'`）单独覆盖。
 
 表格中行、列、单元格的坐标索引方式见下文说明。示例如下：
 
@@ -831,7 +847,7 @@ tp.generate_table_pic(10, 8, title_list=title_list, header_dict=header_dict,
 标题的字体、字号、颜色、对齐方式和标题高度都可以进行更改。参数 `title_list` 的元素是一个字典，它具有以下有效的键：
 - content：必需，标题的内容。
 - font_size：可选，标题的字号，默认值为40（主标题）和30（副标题）。
-- color：可选，标题的颜色，默认值为'#000000'，即白色。
+- color：可选，标题的颜色，默认值为'#000000'，即黑色。
 - align：可选，标题的对齐方式，默认值为'center'，其他有效值为'left'和'right'。
 - height：可选，标题的高度，默认值为80（主标题）和60（副标题）。
 
@@ -947,7 +963,7 @@ tp.generate_table_pic(10, 8, title_list=title_list, header_dict=header_dict,
 import tablepic as tp
 
 # Change Font
-font_path = 'Users/xinyan/Library/Fonts/sarasa-mono-sc-regular.ttf'
+font_path = '/System/Library/Fonts/Supplemental/Comic Sans MS.ttf'
 title_list = [{'content': 'This is a cell merged table'}]
 # Modify the header style.
 header_dict = {'content': ['MergedHead1', 'MergedHead2','MergedHead3'] + [f'Header{i+1}' for i in range(8)]}
@@ -991,6 +1007,7 @@ data_dict = {'content':[[f'Data{i+j}' for j in range(8)] for i in range(8)],
     }
 # cell merged info
 cell_merge_dict = {'0-0':[0,1], '0-2':[0,3], '0-6':[0,1]}
+font_path = '/System/Library/Fonts/Supplemental/Comic Sans MS.ttf'
 tp.generate_table_pic(10, 8, title_list=title_list, header_dict=header_dict,
                       data_dict=data_dict, img_path='./pic/bk_style_table.jpg',
                       font_path=font_path,
