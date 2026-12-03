@@ -1,0 +1,27 @@
+MANIFEST.in
+  9e56274074d153c2 6
+.github/workflows/ci.yml
+  9e56274074d153c2 54-68
+tests/test_golden.py
+  9e56274074d153c2 136,145-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.1",
+  "base_commit_sha": "d5df5244be86568a3535756fe0084de2cc1510f8",
+  "prompts": {
+    "9e56274074d153c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c5d-9893-7ff3-a36a-7781baafa566",
+        "model": "unknown"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 20,
+      "total_deletions": 1,
+      "accepted_lines": 20,
+      "overriden_lines": 0
+    }
+  }
+}
