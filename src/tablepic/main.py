@@ -462,7 +462,7 @@ def __generate_percent_icon(percent:float, color:str, size:tuple=(40, 40)) -> Im
     :param size: 图标的尺寸
     """
     __inser_size = 150
-    image = Image.new("RGBA", (__inser_size, __inser_size), (255, 255, 255, 255))
+    image = Image.new("RGBA", (__inser_size, __inser_size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
     draw.ellipse([0, 0, __inser_size, __inser_size], fill='#FFFFFF', outline='#000000', width=3)
     draw.pieslice([0, 0, __inser_size, __inser_size], 0-90, 360 * percent-90, fill=color)

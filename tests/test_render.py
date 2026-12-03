@@ -83,6 +83,30 @@ def test_icon_name_renders_identical_pixels(config, canonical):
     assert actual.tobytes() == expected.tobytes()
 
 
+def test_percent_icon_colors_and_transparency():
+    icon = main.__generate_percent_icon(0.5, '#c03070', (40, 40))
+
+    assert [pixel[3] for pixel in __corner_pixels(icon)] == [0] * 4
+    assert sample_pixels(icon, [(10, 20), (30, 20)]) == [
+        (255, 255, 255, 255), (192, 48, 112, 255),
+    ]
+
+
+def test_percent_icon_corners_show_cell_background():
+    background = '#326498'
+    cells = {'content': [''], 'back_color': background, 'icon_config': 'percent_50@#c03070'}
+    image = main.complex_table_pic(1, 1, [], cells, row_height_dict={0: 60}, col_width_dict={0: 80},
+                                   table_padding=0, table_line_width=0)
+
+    # 整张图只有单元格底色和图标，用色差定位实际绘出的图标。
+    plain = Image.new('RGB', image.size, background)
+    bounds = ImageChops.difference(image.convert('RGB'), plain).getbbox()
+    assert bounds is not None
+    icon_region = image.crop(bounds)
+    assert icon_region.size == (40, 40)
+    assert __corner_pixels(icon_region) == [ImageColor.getcolor(background, 'RGBA')] * 4
+
+
 def test_circle_neutral_packaged_asset():
     assets = files('tablepic').joinpath('assets')
     assert assets.joinpath('circle_neutral.png').is_file()
