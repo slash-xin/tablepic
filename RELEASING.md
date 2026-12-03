@@ -33,3 +33,16 @@ python benchmarks/bench.py             # 渲染耗时基准
 （只需配置一次）。如果发布步骤报错提示发布者未注册，先检查该设置。
 
 手动触发 Release 工作流（Actions 页面的 *Run workflow*）只做构建和检查，不会上传。
+
+## 手动上传（备用）
+
+发布工作流不可用时，可以在本地构建后用 twine 手动上传。凭据不要写进仓库里的任何文件：
+
+- `~/.pypirc` 的 `[pypi]` 段只写 `username = __token__`。
+- token 在 pypi.org 的「API tokens」里生成（建议只授权 tablepic 项目并设置有效期），存入系统钥匙串：
+
+  ```shell
+  python3.11 -m keyring set https://upload.pypi.org/legacy/ __token__
+  ```
+
+- 上传：`python -m build && twine check dist/* && twine upload dist/*`
