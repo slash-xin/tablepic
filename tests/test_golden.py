@@ -137,6 +137,7 @@ def golden_dir():
     environment = {
         'python': f'{sys.version_info.major}.{sys.version_info.minor}',
         'pillow': PIL.__version__,
+        'layout': 'basic',  # 所有基准图均使用两个渲染接口的默认排版引擎
         'system': platform.system(),
         'machine': platform.machine(),
     }

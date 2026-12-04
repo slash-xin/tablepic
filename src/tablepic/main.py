@@ -16,7 +16,8 @@ from itertools import chain
 import numpy as np
 from PIL import Image, ImageFont, ImageDraw
 
-from .font import FontError, FontNotFoundError, MissingGlyphError, check_font_coverage, codepoints, load_font, load_font_cached, resolve_font_path  # noqa: F401  异常类在此重新导出
+from .font import FontError, FontNotFoundError, MissingGlyphError  # noqa: F401  异常类在此重新导出
+from .font import check_font_coverage, codepoints, layout_engine_scope, load_font, load_font_cached, resolve_font_path
 from .validation import (TablePicWarning, WarningCollector, _validate_size_dict, cell_keys, resolve_merges,
                          validate_complex_table_pic, validate_generate_table_pic)
 
@@ -215,9 +216,15 @@ def __legacy_sizes(requirements, default, overrides, label, issues, margin):
     return sizes
 
 
+def __render_layout_scope(name):
+    if not isinstance(name, str) or name not in ('basic', 'raqm'):
+        raise ValueError(f"layout_engine 应为 'basic' 或 'raqm'，收到 {name!r}")
+    return layout_engine_scope(name)
+
+
 def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:dict, data_dict:dict, img_path:str=None, footnote_list:list=[],
                        cell_width:int=150, cell_height:int=50,  col_width_dict:dict={}, row_height_dict:dict={}, cell_merge_dict:dict={},
-                       table_margin:int=20, pic_bk_color='#FFFFFF', table_line_color='#E8EAED', font_path:str=None):
+                       table_margin:int=20, pic_bk_color='#FFFFFF', table_line_color='#E8EAED', font_path:str=None, *, layout_engine: str = 'basic'):
     """
     Generate the table picture.
     :param row_num: int，Number of rows in the table.
@@ -272,9 +279,19 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     :param font_path: str, optional parameter. The font file used for all the text (title, header, data, footnote).
         Default is None, which means the bundled font (Noto Sans SC, GBK subset; covers Chinese, English and common symbols) is used.
         Other scripts (e.g. Korean, emoji) require a font file that contains them, otherwise MissingGlyphError is raised.
+    :param layout_engine: 仅限关键字，默认 'basic'。选择 'raqm' 需要当前 Pillow 支持 raqm。
     :raises FontNotFoundError: The font file does not exist or cannot be loaded.
     :raises MissingGlyphError: The font does not contain some of the characters to be rendered.
     """
+    with __render_layout_scope(layout_engine):
+        return __generate_table_pic(row_num, col_num, title_list, header_dict, data_dict, img_path, footnote_list,
+                                    cell_width, cell_height, col_width_dict, row_height_dict, cell_merge_dict,
+                                    table_margin, pic_bk_color, table_line_color, font_path)
+
+
+def __generate_table_pic(row_num, col_num, title_list, header_dict, data_dict, img_path, footnote_list,
+                         cell_width, cell_height, col_width_dict, row_height_dict, cell_merge_dict,
+                         table_margin, pic_bk_color, table_line_color, font_path):
     # Resolve the font file (None -> bundled font) and make sure it covers every character before drawing anything
     font_path = resolve_font_path(font_path)
     issues = WarningCollector()
@@ -322,7 +339,7 @@ def generate_table_pic(row_num:int, col_num:int, title_list:list, header_dict:di
     calc_col_width_dict = __legacy_sizes(measured_widths, cell_width, col_width_dict, '列宽', issues, margin)
     calc_row_height_dict = __legacy_sizes(measured_heights, cell_height, row_height_dict, '行高', issues, margin)
     if issues:
-        warnings.warn(issues.message(), TablePicWarning, stacklevel=2)
+        warnings.warn(issues.message(), TablePicWarning, stacklevel=3)
 
     color_white = '#FFFFFF'
     color_black = '#000000'
@@ -1020,7 +1037,8 @@ def __save_image(image, img_path):
 
 
 def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict, font_path:str=None, img_path:str=None, footnote_list:list=[], col_width_dict:dict={},
-        row_height_dict:dict={}, cell_merge_dict:dict={}, table_padding=30, table_line_width:int=3, table_line_color:str='#000000', pic_bk_color:str='#f1f2f6'):
+        row_height_dict:dict={}, cell_merge_dict:dict={}, table_padding=30, table_line_width:int=3, table_line_color:str='#000000', pic_bk_color:str='#f1f2f6',
+        *, layout_engine: str = 'basic'):
     """
     生成复杂的二维表格图像，与 generate_table_pic() 函数不同，此函数不再区分表头部分和数据部分，统一视为单元格。
     :param row_num: int，表格的行数
@@ -1048,7 +1066,17 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     :param table_line_width: int, 可选参数，设置表格线条的宽度，默认为3
     :param pic_bk_color: str, 可选参数，设置图片整个的背景色，默认为浅灰色：'#F1F2F6'
     :param table_line_color: str, 可选参数，设置表格线条的颜色，默认为黑色：'#000000'
+    :param layout_engine: 仅限关键字，默认 'basic'。选择 'raqm' 需要当前 Pillow 支持 raqm。
     """
+    with __render_layout_scope(layout_engine):
+        return __complex_table_pic(row_num, col_num, title_list, cell_dict, font_path, img_path, footnote_list,
+                                   col_width_dict, row_height_dict, cell_merge_dict, table_padding, table_line_width,
+                                   table_line_color, pic_bk_color)
+
+
+def __complex_table_pic(row_num, col_num, title_list, cell_dict, font_path, img_path, footnote_list,
+                        col_width_dict, row_height_dict, cell_merge_dict, table_padding, table_line_width,
+                        table_line_color, pic_bk_color):
     # 解析字体文件（None 表示内置字体）
     font_path = resolve_font_path(font_path)
     issues = WarningCollector()
@@ -1073,7 +1101,7 @@ def complex_table_pic(row_num:int, col_num:int, title_list:list, cell_dict:dict,
     # 计算表格单元格以及行、列的宽度和高度
     __cell_content_size_dict, __row_height_dict, __col_width_dict = __get_table_size(row_num, col_num, col_width_dict, row_height_dict, __table_attribute_dict, issues)
     if issues:
-        warnings.warn(issues.message(), TablePicWarning, stacklevel=2)
+        warnings.warn(issues.message(), TablePicWarning, stacklevel=3)
     # 图标大小取最小行高减 20，至少为 1 像素。
     __table_attribute_dict['icon_size'] = max(1, min(__row_height_dict.values()) - 20)
 

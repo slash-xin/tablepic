@@ -1,12 +1,14 @@
 '''内置字体、字体文件解析与缺字检查的测试。不依赖任何系统字体。'''
 import hashlib
+import inspect
 import io
 import json
 import os
 import pathlib
+from functools import partial
 
 import pytest
-from PIL import Image, ImageFont
+from PIL import Image, ImageFont, features
 
 import tablepic as tp
 from tablepic import font as font_module, main as main_module
@@ -16,6 +18,10 @@ MANIFEST = json.loads((FONT_DIR / 'manifest.json').read_text(encoding='utf-8'))
 TITLES = [{'content': '标题 Title', 'padding_b': 0}]
 LEGACY_TITLES = [{'content': '标题 Title'}]
 KOREAN = '서울'
+if hasattr(ImageFont, 'Layout'):
+    BASIC, RAQM = ImageFont.Layout.BASIC, ImageFont.Layout.RAQM
+else:
+    BASIC, RAQM = ImageFont.LAYOUT_BASIC, ImageFont.LAYOUT_RAQM
 
 
 def sha256(path) -> str:
@@ -298,3 +304,95 @@ def test_font_object_cache_is_bounded_and_public_api_stays_uncached():
     assert tp.main.get_font(None, 20) is not tp.main.get_font(None, 20)
     path = font_module.bundled_font_path()
     assert font_module.load_font(path, 20) is not font_module.load_font(path, 20)
+
+
+# ---------- 文字排版引擎 ----------
+
+@pytest.fixture(params=[tp.complex_table_pic, tp.generate_table_pic])
+def render_table(request):
+    footnotes = [{'content': '脚注', 'font_size': 16}]
+    if request.param is tp.complex_table_pic:
+        return partial(tp.complex_table_pic, 2, 1, TITLES, {'content': ['列', 'AV']}, footnote_list=footnotes)
+    return partial(tp.generate_table_pic, 2, 1, LEGACY_TITLES, {'content': ['列']},
+                   {'content': [['AV']]}, footnote_list=footnotes)
+
+
+@pytest.fixture
+def font_layouts(monkeypatch):
+    '''记录每次传给 Pillow 的引擎和字体对象实际使用的引擎。'''
+    layouts = []
+    truetype = ImageFont.truetype
+
+    def record(*args, **kwargs):
+        font = truetype(*args, **kwargs)
+        layouts.append((kwargs['layout_engine'], font.layout_engine))
+        return font
+
+    monkeypatch.setattr(ImageFont, 'truetype', record)
+    return layouts
+
+
+def test_default_layout_engine_is_basic(render_table, font_layouts):
+    parameter = inspect.signature(render_table.func).parameters['layout_engine']
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default == 'basic'
+    render_table()
+    assert main_module.get_font().layout_engine == BASIC
+    assert set(font_layouts) == {(BASIC, BASIC)}
+
+
+def test_raqm_layout_engine_requires_pillow_support(render_table, font_layouts):
+    if features.check('raqm'):
+        render_table(layout_engine='raqm')
+        assert set(font_layouts) == {(RAQM, RAQM)}
+    else:
+        with pytest.raises(ValueError, match='Pillow.*不支持.*raqm'):
+            render_table(layout_engine='raqm')
+        assert not font_layouts
+
+
+@pytest.mark.parametrize('name', ['auto', None])
+def test_render_rejects_invalid_layout_engine(render_table, name):
+    with pytest.raises(ValueError, match='layout_engine.*basic.*raqm'):
+        render_table(layout_engine=name)
+
+
+def test_layout_engine_scope_rejects_unknown_name():
+    with pytest.raises(ValueError, match='layout_engine.*auto'):
+        with font_module.layout_engine_scope('auto'):
+            pass
+
+
+def test_layout_engine_scope_restores_pillow_default_and_outer_engine(font_layouts):
+    path = font_module.bundled_font_path()
+    with font_module.layout_engine_scope(None):
+        font_module.load_font(path, 20)
+        with pytest.raises(RuntimeError, match='中断渲染'):
+            with font_module.layout_engine_scope('basic'):
+                font_module.load_font_cached(path, 20)
+                raise RuntimeError('中断渲染')
+        font_module.load_font_cached(path, 20)
+    font_module.load_font(path, 20)
+    pillow_default = RAQM if features.check('raqm') else BASIC
+    assert font_layouts == [(None, pillow_default), (BASIC, BASIC), (None, pillow_default), (BASIC, BASIC)]
+
+
+@pytest.mark.skipif(not features.check('raqm'), reason='切换两种引擎需要 Pillow 支持 raqm')
+def test_render_cache_separates_layout_engines(render_table, monkeypatch):
+    fonts = []
+
+    def record(*args, **kwargs):
+        font = font_module.load_font_cached(*args, **kwargs)
+        fonts.append(font)
+        return font
+
+    monkeypatch.setattr(main_module, 'load_font_cached', record)
+    first_fonts = []
+    for name, engine in [('basic', BASIC), ('raqm', RAQM), ('basic', BASIC)]:
+        fonts.clear()
+        render_table(layout_engine=name)
+        assert {font.layout_engine for font in fonts} == {engine}
+        first_fonts.append(fonts[0])
+    first_basic, raqm, second_basic = first_fonts
+    assert first_basic is not raqm
+    assert first_basic is second_basic

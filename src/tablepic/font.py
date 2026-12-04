@@ -11,16 +11,25 @@ import os
 import struct
 import tempfile
 import unicodedata
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from importlib import resources
 
-from PIL import ImageFont
+from PIL import ImageFont, features
 
 BUNDLED_FONT_NAME = 'NotoSansSC-GBK.otf'
 BUNDLED_FONT_FAMILY = 'Noto Sans SC'
 BUNDLED_FONT_COVERAGE = '中文（简体、繁体常用字）、英文及常用符号'
 # 列出缺字时的上限，超出部分以“等共 N 个”概括
 MAX_LISTED_CHARS = 20
+
+if hasattr(ImageFont, 'Layout'):
+    _BASIC, _RAQM = ImageFont.Layout.BASIC, ImageFont.Layout.RAQM
+else:  # 旧版 Pillow 使用模块级排版引擎常量
+    _BASIC, _RAQM = ImageFont.LAYOUT_BASIC, ImageFont.LAYOUT_RAQM
+_LAYOUT_ENGINES = {'basic': _BASIC, 'raqm': _RAQM, None: None}
+_layout_engine = ContextVar('tablepic_layout_engine', default=_BASIC)
 
 
 class FontError(Exception):
@@ -89,9 +98,25 @@ def resolve_font_path(font_path=None) -> str:
     return path
 
 
-def _truetype(path: str, font_size, index: int) -> ImageFont.FreeTypeFont:
+@contextmanager
+def layout_engine_scope(name):
+    '''设置当前上下文的文字排版引擎。传入 None 时由 Pillow 选择引擎。'''
     try:
-        return ImageFont.truetype(path, font_size, index=index)
+        engine = _LAYOUT_ENGINES[name]
+    except (KeyError, TypeError):
+        raise ValueError(f"layout_engine 应为 'basic'、'raqm' 或 None，收到 {name!r}") from None
+    if engine == _RAQM and not features.check('raqm'):
+        raise ValueError('当前 Pillow 不支持 raqm 排版引擎')
+    token = _layout_engine.set(engine)
+    try:
+        yield
+    finally:
+        _layout_engine.reset(token)
+
+
+def _truetype(path: str, font_size, index: int, layout_engine) -> ImageFont.FreeTypeFont:
+    try:
+        return ImageFont.truetype(path, font_size, index=index, layout_engine=layout_engine)
     except OSError as e:
         raise FontNotFoundError(f'无法加载字体文件 {path}：{e}') from e
 
@@ -102,17 +127,17 @@ def load_font(font_path, font_size, index: int = 0) -> ImageFont.FreeTypeFont:
     公开接口使用它：调用方拿到字体对象后可能修改它（例如可变字体的字重轴），不应影响后续渲染。
     :raises FontNotFoundError: 字体无法加载。
     '''
-    return _truetype(font_path, font_size, index)
+    return _truetype(font_path, font_size, index, _layout_engine.get())
 
 
 @lru_cache(maxsize=32)
-def _font_object(path: str, mtime_ns: int, file_size: int, font_size, index: int) -> ImageFont.FreeTypeFont:
-    return _truetype(path, font_size, index)
+def _font_object(path: str, mtime_ns: int, file_size: int, font_size, index: int, layout_engine) -> ImageFont.FreeTypeFont:
+    return _truetype(path, font_size, index, layout_engine)
 
 
 def load_font_cached(font_path, font_size, index: int = 0) -> ImageFont.FreeTypeFont:
     '''
-    供渲染过程内部使用：同一个 (字体文件, 字号, face) 在进程内只加载一次，之后复用同一个字体对象。
+    供渲染过程内部使用：同一个 (字体文件, 字号, face, 排版引擎) 在进程内只加载一次，之后复用同一个字体对象。
     font_path 应已经过 resolve_font_path 或 check_font_coverage 校验。
     缓存键包含文件的修改时间与大小，文件被替换后会重新加载。
     :raises FontNotFoundError: 字体无法加载。
@@ -122,7 +147,7 @@ def load_font_cached(font_path, font_size, index: int = 0) -> ImageFont.FreeType
         stat = os.stat(path)
     except OSError as e:
         raise FontNotFoundError(f'无法加载字体文件 {path}：{e}') from e
-    return _font_object(path, stat.st_mtime_ns, stat.st_size, font_size, index)
+    return _font_object(path, stat.st_mtime_ns, stat.st_size, font_size, index, _layout_engine.get())
 
 
 def _u16(data: bytes, offset: int) -> int:

@@ -86,6 +86,7 @@ pip install tablepic
 - 旧 API 在计算列宽和行高时会计入表头文字，包括合并表头。
 - 旧 API 为标题和脚注补默认值时使用字典副本，调用方可以复用传入的字典。
 - 新旧 API 均会校验内容、合并和样式配置，并将可忽略的问题汇总为一条 `TablePicWarning`。
+- 两个渲染接口默认固定使用 BASIC 排版引擎，新增 `layout_engine` 参数，可显式选择 RAQM。
 - 新增 `tablepic.validation` 模块。可以用 `from tablepic import TablePicWarning` 导入告警类别，单独为它设置过滤规则。
 - 新增渲染、旧 API 与入参校验测试，并为两个 API 建立了 10 张 golden 基准图，在匹配的环境中逐像素比较输出。
 
@@ -96,6 +97,7 @@ pip install tablepic
 - 百分比图标的四角现在透出单元格底色，圆内未填充部分仍为白色。
 - 旧 API 按 Pillow 的多行排版规则测量和定位含换行的表头及数据单元格。内边距按整个文字块只加一次，各行在块内左对齐。
 - 旧 API 会为较宽或较高的表头扩大自动计算的列宽或行高，因此长表头、多行表头可能改变整张图的尺寸。
+- Pillow 带 raqm 的环境此前默认启用字距调整，现在默认关闭，文字定位可能相差约 1 像素。
 
 #### 从静默变为报错或告警
 
@@ -132,7 +134,7 @@ pip install tablepic
   - 6、README 更新一轮：示例配图按新的默认字体重新生成，修正了示例片段和若干文档错误。
 
 #### 内置字体
-内置字体是 [Noto Sans SC](https://github.com/notofonts/noto-cjk) Regular（与思源黑体同源）的 GBK 子集。安装后即可渲染中文和英文，无需任何配置；各平台、各机器的输出完全一致（列宽由字体测量得到，字体相同，布局才相同）。覆盖范围：
+内置字体是 [Noto Sans SC](https://github.com/notofonts/noto-cjk) Regular（与思源黑体同源）的 GBK 子集。安装后即可渲染中文和英文，无需任何配置。默认使用 BASIC 排版引擎，同一版本 Pillow 下各平台、各机器输出一致（Pillow 是否带 raqm 不影响）。覆盖范围：
 - 中文：GBK 收录的全部汉字，含简体、繁体常用字和生僻姓名字（如 堃、喆、昇）
 - 英文：基本拉丁字母、数字、拉丁补充与扩展-A（含拼音声调字母）
 - 其他：日文假名、希腊与西里尔字母、常用标点、货币、数学符号、箭头、带圈数字、制表符、全角字符
@@ -590,6 +592,7 @@ v0.0.4版本的结果：
 - table_line_width:int=3, 可选参数，指定表格线的宽度，默认3
 - table_line_color:str='#000000', 可选参数，指定表格线条的颜色
 - pic_bk_color:str='#F1F2F6', 可选参数，指定图片的背景色，默认为浅灰色('#F1F2F6')
+- `layout_engine: str = 'basic'`，仅限关键字。可选 `'basic'` 或 `'raqm'`。如果当前 Pillow 不支持 raqm，指定 `layout_engine='raqm'` 会抛出 `ValueError`。
 
 
 ### 4.1.1. 标题部分结构及定义
