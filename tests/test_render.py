@@ -73,7 +73,9 @@ def __render_icon(config):
 @pytest.mark.parametrize(('config', 'canonical'), [
     ('cicle_neutral@#f00', 'circle_neutral@#f00'),
     (' CICLE_NEUTRAL @#f00', 'circle_neutral@#ff0000'),
+    ('arrow_up@ #f00 ', 'arrow_up@#f00'),
     (' PERCENT_50 @#f00', 'percent_50@#f00'),
+    ('percent_50@ #f00 ', 'percent_50@#f00'),
     ('percent_3_6@#f00', 'percent_3@#f00'),
 ])
 def test_icon_name_renders_identical_pixels(config, canonical):
@@ -125,14 +127,20 @@ def test_unknown_icon_lists_available_names():
     assert 'percent' in message
 
 
+@pytest.mark.parametrize('name', ['../assets/arrow_up', 'sub/arrow_up', r'..\assets\arrow_up'])
+def test_icon_name_rejects_path_separators(name):
+    with pytest.raises(ValueError, match='未知图标'):
+        __render_icon(f'{name}@#f00')
+
+
 @pytest.mark.parametrize(('config', 'expected_message'), [
     ('arrow_up', '名称@颜色'),
     ('@#f00', '图标名不能为空'),
     ('arrow_up@', '图标颜色不能为空'),
     (' PERCENT_oops @#f00', 'percent_<数值>'),
     ('percent_@#f00', 'percent_<数值>'),
-    ('percent_nan@#f00', '0 到 100 之间的数值'),
-    ('percent_inf@#f00', '0 到 100 之间的数值'),
+    ('percent_nan@#f00', '有限数值'),
+    ('percent_inf@#f00', '有限数值'),
 ])
 def test_invalid_icon_reports_reason_and_original_value(config, expected_message):
     with pytest.raises(ValueError) as error:

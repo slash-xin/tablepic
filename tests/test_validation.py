@@ -1,5 +1,6 @@
 '''新旧 API 校验、合并定位及告警的回归测试。'''
 import inspect
+from pathlib import Path
 import re
 import warnings
 from decimal import Decimal
@@ -483,3 +484,73 @@ def test_validate_twenty_thousand_cells_with_many_merge_rules():
     assert len(layout['anchors']) == len(layout['covered']) == 10000
     assert layout['visible_order'][0] == (0, 0)
     assert layout['visible_order'][-1] == (99, 198)
+
+
+@pytest.mark.parametrize(('render', 'field', 'wrong', 'key'), [
+    (__complex, 'cell_dict', {'content': ['A', 'B', 'C', 'D'], 'font_size': True}, 'font_size'),
+    (__complex, 'cell_dict', {'content': ['A', 'B', 'C', 'D'], 'font_size': {'0-0': False}}, 'font_size'),
+    (__complex, 'cell_dict', {'content': ['A', 'B', 'C', 'D'], 'padding_h': True}, 'padding_h'),
+    (__complex, 'cell_dict', {'content': ['A', 'B', 'C', 'D'], 'back_color': {'0-0': True}}, 'back_color'),
+    (__complex, 'title_list', [{'content': 'Title', 'font_size': True}], 'font_size'),
+    (__legacy, 'title_list', [{'content': 'Title', 'font_size': True}], 'font_size'),
+    (__legacy, 'header_dict', {'content': ['A', 'B'], 'font_size': {0: True}}, 'font_size'),
+    (__legacy, 'data_dict', {'content': [['C', 'D']], 'font_size': {'0-0': False}}, 'font_size'),
+])
+def test_bool_style_values_warn_and_use_default(render, field, wrong, key):
+    content = [{'content': item['content']} for item in wrong] if isinstance(wrong, list) else {'content': wrong['content']}
+    with no_warnings():
+        reference = render(**{field: content})
+    with pytest.warns(TablePicWarning, match=key) as caught:
+        actual = render(**{field: wrong})
+    assert len(caught) == 1
+    __same_pixels(actual, reference)
+
+
+@pytest.mark.parametrize(('render', 'field', 'style_key', 'bad_keys'), [
+    (__complex, 'cell_dict', 'back_color', [True, False, 1.0, float('nan')]),
+    (__legacy, 'header_dict', 'bk_color', [True, 0.0]),
+])
+def test_bool_and_float_style_keys_do_not_match_integer_indices(render, field, style_key, bad_keys):
+    with no_warnings():
+        reference = render()
+    base = {'content': ['A', 'B', 'C', 'D']} if render is __complex else {'content': ['A', 'B']}
+    with pytest.warns(TablePicWarning, match='未匹配到单元格的样式键') as caught:
+        actual = render(**{field: {**base, style_key: dict.fromkeys(bad_keys, '#f00')}})
+    assert len(caught) == 1
+    __same_pixels(actual, reference)
+
+
+def test_complex_scalar_font_path_accepts_pathlike():
+    font_str = bundled_font_path()
+    with no_warnings():
+        reference = __complex(cell_dict={'content': ['A', 'B', 'C', 'D'], 'font_path': font_str})
+        actual = __complex(cell_dict={'content': ['A', 'B', 'C', 'D'], 'font_path': Path(font_str)})
+    __same_pixels(actual, reference)
+
+
+def test_legacy_none_color_warns_and_falls_back_to_default():
+    with no_warnings():
+        title_ref = __legacy(title_list=[{'content': 'Title'}])
+        header_ref = __legacy()
+    with pytest.warns(TablePicWarning, match='color') as caught:
+        title_actual = __legacy(title_list=[{'content': 'Title', 'color': None}])
+    assert len(caught) == 1
+    __same_pixels(title_actual, title_ref)
+
+    with pytest.warns(TablePicWarning, match='bk_color') as caught:
+        header_actual = __legacy(header_dict={'content': ['A', 'B'], 'bk_color': {0: None}})
+    assert len(caught) == 1
+    __same_pixels(header_actual, header_ref)
+
+
+@pytest.mark.parametrize('render', [__complex, __legacy])
+def test_size_dict_accepts_none_and_rejects_non_dict(render):
+    with no_warnings():
+        reference = render()
+        actual = render(col_width_dict=None, row_height_dict=None)
+    __same_pixels(actual, reference)
+
+    with pytest.raises(ValueError, match='col_width_dict'):
+        render(col_width_dict=[100])
+    with pytest.raises(ValueError, match='row_height_dict'):
+        render(row_height_dict=[50])

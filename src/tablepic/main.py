@@ -43,12 +43,14 @@ def __legacy_block_pos(rec_pos, c_w, c_h, align):
         return (int(rec_pos[0]+5), int(rec_pos[1]+rec_height/2-c_h/2))
 
 
+_LEGACY_MEASURE_DRAW = ImageDraw.Draw(Image.new('RGB', (1, 1)))
+
+
 def __legacy_text_block(font, content):
     """返回旧接口多行文字块的宽、高及边界框相对绘制原点的偏移。"""
     if '\n' not in content:
         return None
-    draw = ImageDraw.Draw(Image.new('RGB', (1, 1)))
-    left, top, right, bottom = draw.multiline_textbbox(
+    left, top, right, bottom = _LEGACY_MEASURE_DRAW.multiline_textbbox(
         (0, 0), content, font=font, spacing=4, align='left',
     )
     return right - left, bottom - top, (left, top)
@@ -498,9 +500,10 @@ def __get_icon_image(icon_config:str, icon_size:int=40):
     except ValueError:
         raise ValueError(f'icon_config 格式应为“名称@颜色”，收到 {icon_config!r}') from None
     name = name.strip().lower()
+    color = color.strip()
     if not name:
         raise ValueError(f'图标名不能为空，收到 {icon_config!r}')
-    if not color.strip():
+    if not color:
         raise ValueError(f'图标颜色不能为空，收到 {icon_config!r}')
     aliases = {'cicle_neutral': 'circle_neutral'}
     name = aliases.get(name, name)
@@ -511,12 +514,13 @@ def __get_icon_image(icon_config:str, icon_size:int=40):
         except ValueError:
             raise ValueError(f'百分比图标应为 percent_<数值>（例如 percent_36 或 percent_36.5），收到 {icon_config!r}') from None
         if not math.isfinite(percent):
-            raise ValueError(f'百分比应为 0 到 100 之间的数值，收到 {icon_config!r}')
+            raise ValueError(f'百分比应为有限数值，收到 {icon_config!r}')
         return __generate_percent_icon(percent / 100, color, (icon_size, icon_size))
 
     root_path = os.path.join(os.path.dirname(__file__), 'assets')
+    safe_name = os.path.basename(name) == name and '/' not in name and '\\' not in name and name not in ('.', '..')
     icon_path = os.path.join(root_path, f'{name}.png')
-    if not os.path.isfile(icon_path):
+    if not safe_name or not os.path.isfile(icon_path):
         with os.scandir(root_path) as entries:
             names = sorted(entry.name[:-4] for entry in entries if entry.name.endswith('.png') and entry.is_file())
         names.append('percent_<百分比数值>')
@@ -916,6 +920,8 @@ def __get_table_size(row_num:int, col_num:int, col_width_dict:dict, row_height_d
     # 考虑合并单元格的内容对行、列的大小影响。
     # 例如：0,1列有合并，则判断合并后的内容宽度是否小于0,1列的总宽度；若0,1列总宽度不满足，则0,1列都增加宽度。
     for (i, j), (__row_combine, __col_combine) in table_attribute_dict['cell_merge_dict'].items():
+        if __row_combine == 0 and __col_combine == 0:
+            continue
         # 合并单元格内容的宽度和高度
         __w, __h = __get_cell_content_width_height(final_content_size_dict[f'{i}-{j}'],
                                                    table_attribute_dict['newline_margin_rate'],

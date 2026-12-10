@@ -48,6 +48,10 @@ def __integer(value):
 
 def _validate_size_dict(sizes, count, name, collector):
     """保留有效的行高或列宽，向本次渲染的收集器报告被忽略的项。"""
+    if sizes is None:
+        return {}
+    if not isinstance(sizes, dict):
+        raise ValueError(f'{name} 必须是字典')
     result = {}
     for index, size in sizes.items():
         if not __integer(index) or not 0 <= index < count:
@@ -145,12 +149,12 @@ def resolve_merges(row_num, col_num, merge_dict, allow_sequential_index):
 
 # Pillow 10 起允许直接向字体传入小数字号。标量单元格样式仍按原接口取整型。
 __FONT_SIZE = Real if int(PIL.__version__.split('.')[0]) >= 10 else Integral
-__COLOR = (str, tuple, Integral, type(None))
+__COLOR = (str, tuple, Integral)
 __TITLE_STYLES = {'font_size': __FONT_SIZE, 'color': __COLOR, 'align': str}
 __NEW_TITLE = dict(__TITLE_STYLES, font_path=(str, os.PathLike), padding_t=Real,
                    padding_b=Real, padding_h=Real, x_offset=Real)
 __OLD_TITLE = dict(__TITLE_STYLES, height=Real)
-__NEW_CELL = {'font_path': str, 'font_size': int, 'back_color': str, 'fore_color': str,
+__NEW_CELL = {'font_path': (str, os.PathLike), 'font_size': int, 'back_color': str, 'fore_color': str,
               'align_h': str, 'align_v': str, 'icon_config': str,
               'newline_margin_rate': Real, 'padding_h': Real, 'padding_v': Real}
 __OLD_CELL = {'font_size': int, 'bk_color': str, 'fore_color': str, 'align': str}
@@ -158,6 +162,20 @@ __OLD_CELL = {'font_size': int, 'bk_color': str, 'fore_color': str, 'align': str
 __NEW_OVERRIDES = {'font_path': (str, os.PathLike), 'font_size': __FONT_SIZE, 'back_color': __COLOR,
                    'fore_color': __COLOR, 'align_h': str, 'align_v': str, 'icon_config': str}
 __OLD_OVERRIDES = dict(__OLD_CELL, font_size=__FONT_SIZE, bk_color=__COLOR, fore_color=__COLOR)
+
+
+def __valid_style_value(value, expected_type):
+    """判断样式值是否符合期望类型，同时排除布尔值（bool 是 int/Real 的子类）。"""
+    return not isinstance(value, bool) and isinstance(value, expected_type)
+
+
+def __style_key_token(key):
+    """返回可匹配样式键的规范令牌；非字符串、非整数键（含 bool、float）返回 None。"""
+    if isinstance(key, str):
+        return ('str', key)
+    if __integer(key):
+        return ('int', int(key))
+    return None
 
 
 def __complex_style_keys(anchors, row_num, col_num):
@@ -181,9 +199,10 @@ def __style_overrides(values, position, expected_type, inherit_none, unmatched, 
     """忽略未匹配的键和类型不符的样式，保留有效配置的优先级。"""
     result = {}
     for index, value in values.items():
-        if index in unmatched:
+        token = __style_key_token(index)
+        if token is None or token in unmatched:
             collector.add('未匹配到单元格的样式键', f'{position}[{index!r}]', limit=5)
-        elif isinstance(value, expected_type) or (value is None and inherit_none):
+        elif __valid_style_value(value, expected_type) or (value is None and inherit_none):
             result[index] = value
         else:
             collector.add('样式类型错误，使用默认值', f'{position}[{index!r}]')
@@ -199,12 +218,12 @@ def __required_content(config, name):
 def __config(config, name, styles, collector, overrides=None, valid_keys=()):
     """保留有效样式的优先级；无需回退时继续使用传入的配置。"""
     __required_content(config, name)
-    unmatched = {index for key in overrides or () if isinstance(config.get(key), dict)
-                 for index in config[key]}
+    unmatched = {token for key in overrides or () if isinstance(config.get(key), dict)
+                 for index in config[key] if (token := __style_key_token(index)) is not None}
     if unmatched:
         # 只存储用户指定的键，不为每个可见格额外保留全部别名。
         for key in valid_keys:
-            unmatched.discard(key)
+            unmatched.discard(__style_key_token(key))
             if not unmatched:
                 break
     result = config.copy()
@@ -225,8 +244,8 @@ def __config(config, name, styles, collector, overrides=None, valid_keys=()):
         elif value is None and (styles is __NEW_TITLE or (styles is __NEW_CELL and per_cell)):
             continue
         else:
-            # 旧接口按精确类型区分标量与字典；新接口接受标量类型的子类。
-            valid = type(value) is styles[key] if styles is __OLD_CELL else isinstance(value, styles[key])
+            # 旧接口按精确类型区分标量与字典；新接口接受标量类型的子类（排除 bool）。
+            valid = type(value) is styles[key] if styles is __OLD_CELL else __valid_style_value(value, styles[key])
             if not valid:
                 collector.add('样式类型错误，使用默认值', position)
                 del result[key]
