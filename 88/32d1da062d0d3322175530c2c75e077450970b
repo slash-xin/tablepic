@@ -1,0 +1,39 @@
+src/tablepic/validation.py
+  5d283b26142b02ea 51-54,152,157,167-180,202-203,205,221-222,226,247-248
+tests/test_render.py
+  5d283b26142b02ea 76,78,130-135,142-143
+src/tablepic/main.py
+  5d283b26142b02ea 46-48,53,503,506,517,521,523,923-924
+README.md
+  5d283b26142b02ea 73
+tests/test_validation.py
+  5d283b26142b02ea 3,487-556
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.9.4",
+  "base_commit_sha": "8832d1da062d0d3322175530c2c75e077450970b",
+  "prompts": {
+    "5d283b26142b02ea": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "c539413b-fe5a-4a7b-bc6a-71060e7b5dbb",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "xinyan <xinyan@cvte.com>",
+      "messages": [],
+      "total_additions": 125,
+      "total_deletions": 21,
+      "accepted_lines": 121,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/c68b220e7b339a227ca26bdbcc66b2df2ea087941d111994ce34335e8ee2ec98",
+      "token_usage": {
+        "input_tokens": 188911,
+        "output_tokens": 28198,
+        "cache_read_tokens": 2115957,
+        "cache_creation_tokens": null,
+        "total_cost": null
+      }
+    }
+  }
+}
